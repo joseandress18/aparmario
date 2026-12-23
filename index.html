@@ -12,10 +12,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Figtree:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="config.js"></script>
-  <script defer src="app.js?v=3"></script>
+  <script defer src="app.js?v=4"></script>
 </head>
 <body>
   <p id="cargando" class="aviso-central" role="status">Abriendo el armario…</p>
@@ -50,6 +50,10 @@
         <button class="boton claro" id="btn-salir" type="button">Salir</button>
       </div>
     </header>
+    <nav class="pestanas" aria-label="Secciones">
+      <button type="button" data-seccion="prendas" aria-current="page">Prendas</button>
+      <button type="button" data-seccion="looks">Looks</button>
+    </nav>
     <div class="herramientas">
       <div class="buscador" role="search">
         <input id="buscar" type="search" aria-label="Buscar prendas" placeholder="Buscar: camiseta verde, cajón 2…" autocomplete="off" enterkeyhint="search">
@@ -67,6 +71,7 @@
       </div>
     </div>
     <main id="armario"></main>
+    <main id="looks" hidden></main>
     <button class="boton principal flotante" id="btn-nueva" type="button">Añadir prenda</button>
   </div>
 
@@ -98,6 +103,35 @@
       <div class="dlg-pie">
         <button class="boton peligro" id="btn-borrar" type="button">Borrar</button>
         <button class="boton principal" type="submit">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-look" aria-label="Editor de looks">
+    <form id="form-look">
+      <div class="look-cab">
+        <input name="nombre" maxlength="80" aria-label="Nombre del look" placeholder="Nombre del look" autocomplete="off">
+        <button class="cerrar" id="btn-cerrar-look" type="button" aria-label="Cerrar">×</button>
+      </div>
+      <div class="mesa">
+        <div id="lienzo" class="lienzo"></div>
+        <p id="pista">Toca una prenda de abajo para ponerla aquí.</p>
+      </div>
+      <div class="controles" id="controles" role="group" aria-label="Prenda seleccionada">
+        <button type="button" data-pieza="menos" aria-label="Más pequeña">−</button>
+        <button type="button" data-pieza="mas" aria-label="Más grande">+</button>
+        <button type="button" data-pieza="delante">Delante</button>
+        <button type="button" data-pieza="detras">Detrás</button>
+        <button type="button" data-pieza="quitar">Quitar</button>
+      </div>
+      <div class="selector">
+        <select id="look-categoria" aria-label="Categoría de prendas"></select>
+        <ul id="look-prendas"></ul>
+      </div>
+      <p class="error" role="alert"></p>
+      <div class="dlg-pie">
+        <button class="boton peligro" id="btn-borrar-look" type="button">Borrar</button>
+        <button class="boton principal" type="submit">Guardar look</button>
       </div>
     </form>
   </dialog>

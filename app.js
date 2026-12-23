@@ -135,14 +135,14 @@ async function abrirArmario(sesion) {
   usuario = sesion.user;
   mostrar("cargando");
   try {
-    [categorias, prendas] = await Promise.all([leerCategorias(), leerPrendas()]);
+    [categorias, prendas] = await Promise.all([leerCategorias(), leerPrendas(), leerLooks()]);
     if (!categorias.length) {
       await pedir(sb.from("categorias").upsert(
         CATEGORIAS_INICIALES.map((nombre, orden) => ({ nombre, orden, user_id: usuario.id })),
         { onConflict: "user_id,nombre", ignoreDuplicates: true }));
       categorias = await leerCategorias();
     }
-    pintar();
+    irA("prendas");
     mostrar("vista-armario");
   } catch (e) {
     $("#texto-error").textContent = explicar(e);
@@ -198,6 +198,7 @@ $("#btn-limpiar").addEventListener("click", () => { limpiarFiltros(); pintar(); 
 
 // ---------- Pintar el armario ----------
 function pintar() {
+  if (seccion === "looks") return pintarLooks();
   if (!categorias.some((c) => c.id === filtro)) filtro = null;
   pintarFiltros();
   const filtrando = hayFiltros();
@@ -339,8 +340,9 @@ formPrenda.addEventListener("submit", async (e) => {
 });
 
 $("#btn-borrar").addEventListener("click", async () => {
-  const p = editando;
-  if (guardando || !confirm(`¿Borrar «${p.nombre}»? No se puede deshacer.`)) return;
+  const p = editando, usos = usosEnLooks(p.id);
+  const aviso = usos ? ` También desaparecerá de ${usos === 1 ? "1 look" : usos + " looks"}.` : "";
+  if (guardando || !confirm(`¿Borrar «${p.nombre}»?${aviso} No se puede deshacer.`)) return;
   guardando = true;
   try {
     await ocupado($("#btn-borrar"), "Borrando…", () => pedir(sb.from("prendas").delete().eq("id", p.id)));
@@ -393,8 +395,241 @@ formCategoria.addEventListener("submit", (e) => {
   }));
 });
 
+// ---------- Looks: lista ----------
+let looks = [], errorLooks = "", seccion = "prendas";
+const buscarPrenda = (id) => prendas.find((p) => p.id === id);
+const usosEnLooks = (id) => looks.filter((l) => l.piezas.some((z) => z.prenda === id)).length;
+
+// Los looks se leen aparte: si fallan, el armario sigue funcionando
+async function leerLooks() {
+  try {
+    looks = await pedir(sb.from("looks").select("*").order("creado", { ascending: false }));
+    errorLooks = "";
+  } catch (e) {
+    looks = [];
+    errorLooks = e?.code === "PGRST205" || e?.code === "42P01"
+      ? "Falta un paso en Supabase: ejecuta el archivo supabase/02_looks.sql en el SQL Editor y recarga la página." : explicar(e);
+  }
+}
+function irA(nueva) {
+  seccion = nueva;
+  const enLooks = seccion === "looks";
+  for (const b of document.querySelectorAll("[data-seccion]")) b.dataset.seccion === seccion ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
+  $(".herramientas").hidden = $("#armario").hidden = enLooks;
+  $("#looks").hidden = !enLooks;
+  $("#btn-nueva").textContent = enLooks ? "Crear look" : "Añadir prenda";
+  $("#btn-nueva").hidden = enLooks && Boolean(errorLooks);
+  pintar();
+  scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll("[data-seccion]")) b.addEventListener("click", () => irA(b.dataset.seccion));
+
+function colocar(el, z) {
+  el.style.left = z.x + "%";
+  el.style.top = z.y + "%";
+  el.style.width = z.w + "%";
+}
+function rellenarFoto(el, prenda) {
+  if (prenda.foto) { el.dataset.foto = prenda.foto; observador.observe(el); } else el.textContent = prenda.nombre;
+  return el;
+}
+function pintarLooks() {
+  observador.disconnect();
+  const zona = $("#looks");
+  if (errorLooks || !looks.length) {
+    zona.replaceChildren(crear("div", { className: "vacio" },
+      crear("h2", { textContent: errorLooks ? "No se pueden abrir los looks" : "Aún no tienes looks" }),
+      crear("p", { textContent: errorLooks || "Pulsa «Crear look» y combina tus prendas para ver cómo quedan juntas." })));
+    return;
+  }
+  zona.replaceChildren(crear("ul", { className: "lista-looks" }, ...looks.map((l) => {
+    const mini = crear("span", { className: "lienzo" });
+    for (const z of l.piezas) {
+      const prenda = buscarPrenda(z.prenda);
+      if (!prenda) continue;     // la prenda se borró del armario
+      const el = crear("span", { className: "pieza" });
+      colocar(el, z);
+      mini.append(rellenarFoto(el, prenda));
+    }
+    return crear("li", {}, crear("button", { type: "button", className: "look", onclick: () => abrirLook(l) }, mini, crear("strong", { textContent: l.nombre })));
+  })));
+}
+
+// ---------- Looks: editor ----------
+// Cada pieza guarda su centro (x, y) y su ancho (w) en % del lienzo: así se ve igual en cualquier pantalla
+const dlgLook = $("#dlg-look"), formLook = $("#form-look"), lienzo = $("#lienzo");
+let lookAbierto = null, piezas = [], elegida = null, hayCambios = false;
+const limitar = (n, min, max) => Math.min(max, Math.max(min, n));
+
+function sitioInicial(prenda) {
+  const c = normalizar(categorias.find((x) => x.id === prenda.categoria_id)?.nombre);
+  let sitio = { x: 60, y: 28, w: 46 };                                              // partes de arriba
+  if (/completo|conjunto|ropa de/.test(c)) sitio = { x: 50, y: 50, w: 60 };
+  else if (/pantal|vaquer/.test(c)) sitio = { x: 50, y: 70, w: 42 };
+  else if (/calcet|media/.test(c)) sitio = { x: 84, y: 84, w: 24 };
+  else if (/chaquet|abrigo/.test(c)) sitio = { x: 26, y: 32, w: 44 };
+  while (piezas.some((z) => Math.abs(z.x - sitio.x) < 3 && Math.abs(z.y - sitio.y) < 3) && sitio.x < 92) { sitio.x += 5; sitio.y += 4; }
+  return sitio;
+}
+function mover(z, cambios) {
+  Object.assign(z, cambios);
+  z.x = limitar(z.x, 0, 100);
+  z.y = limitar(z.y, 0, 100);
+  z.w = limitar(z.w, 12, 120);
+  colocar(z.el, z);
+  hayCambios = true;
+}
+function elegir(z) {
+  elegida = z;
+  for (const p of piezas) p.el.classList.toggle("elegida", p === z);
+  for (const b of $("#controles").children) b.disabled = !z;
+  $("#pista").hidden = piezas.length > 0;
+  for (const b of document.querySelectorAll("#look-prendas button")) b.setAttribute("aria-pressed", piezas.some((p) => p.prenda === b.dataset.prenda));
+}
+function ponerPieza(prenda, sitio) {
+  const z = { prenda: prenda.id, ...sitio };
+  // La foto va en un hueco propio para no borrar el tirador al cargarla
+  z.el = crear("div", { className: "pieza", tabIndex: 0 });
+  z.el.setAttribute("role", "button");
+  z.el.setAttribute("aria-label", prenda.nombre + ". Flechas para mover, más y menos para el tamaño, Supr para quitar");
+  z.el.append(rellenarFoto(crear("span", { style: "display:block;width:100%" }), prenda), crear("span", { className: "tirador" }));
+  z.el.addEventListener("focus", () => elegir(z));
+  piezas.push(z);
+  colocar(z.el, z);
+  lienzo.append(z.el);
+  return z;
+}
+function accionPieza(accion) {
+  const z = elegida;
+  if (!z) return;
+  if (accion === "mas") mover(z, { w: z.w * 1.12 });
+  if (accion === "menos") mover(z, { w: z.w / 1.12 });
+  if (accion === "quitar" || accion === "delante" || accion === "detras") {
+    piezas = piezas.filter((p) => p !== z);
+    hayCambios = true;
+  }
+  if (accion === "quitar") { z.el.remove(); elegir(null); }
+  if (accion === "delante") { piezas.push(z); lienzo.append(z.el); }
+  if (accion === "detras") { piezas.unshift(z); lienzo.prepend(z.el); }
+}
+$("#controles").addEventListener("click", (e) => accionPieza(e.target.dataset.pieza));
+
+// Ratón y dedos: arrastrar mueve, el tirador o dos dedos cambian el tamaño
+const dedos = new Map();
+let gesto = null;
+const distancia = (a, b) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+function empezarGesto(tirador) {
+  const [a, b] = dedos.values();
+  if (!elegida || !a) return (gesto = null);
+  const r = lienzo.getBoundingClientRect(), z = elegida;
+  const centro = { x: r.left + (z.x / 100) * r.width, y: r.top + (z.y / 100) * r.height };
+  gesto = { z, r, a: { ...a }, x: z.x, y: z.y, w: z.w, centro, tirador, largo: b ? distancia(a, b) : distancia(a, centro) };
+}
+lienzo.addEventListener("pointerdown", (e) => {
+  if (e.button || dedos.size >= 2) return;
+  if (!dedos.size) elegir(piezas.find((z) => z.el.contains(e.target)) || null);
+  dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { lienzo.setPointerCapture(e.pointerId); } catch {}
+  empezarGesto(Boolean(e.target.closest(".tirador")));
+});
+lienzo.addEventListener("pointermove", (e) => {
+  if (!dedos.has(e.pointerId) || !gesto) return;
+  dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const [a, b] = dedos.values(), g = gesto;
+  if (b) mover(g.z, { w: (g.w * distancia(a, b)) / g.largo });
+  else if (g.tirador) mover(g.z, { w: (g.w * distancia(a, g.centro)) / g.largo });
+  else mover(g.z, { x: g.x + ((a.x - g.a.x) / g.r.width) * 100, y: g.y + ((a.y - g.a.y) / g.r.height) * 100 });
+});
+for (const tipo of ["pointerup", "pointercancel", "lostpointercapture"]) lienzo.addEventListener(tipo, (e) => { if (dedos.delete(e.pointerId)) empezarGesto(false); });
+lienzo.addEventListener("keydown", (e) => {
+  const z = elegida, paso = e.shiftKey ? 5 : 1;
+  if (!z) return;
+  const teclas = {
+    ArrowLeft: () => mover(z, { x: z.x - paso }), ArrowRight: () => mover(z, { x: z.x + paso }),
+    ArrowUp: () => mover(z, { y: z.y - paso }), ArrowDown: () => mover(z, { y: z.y + paso }),
+    "+": () => accionPieza("mas"), "-": () => accionPieza("menos"), Delete: () => accionPieza("quitar"),
+  };
+  if (teclas[e.key]) { e.preventDefault(); teclas[e.key](); }
+});
+
+function pintarSelector() {
+  const cual = $("#look-categoria").value;
+  $("#look-prendas").replaceChildren(...prendas.filter((p) => !cual || p.categoria_id === cual).map((p) => {
+    const b = crear("button", { type: "button", title: p.nombre, onclick: () => {
+      let z = piezas.find((x) => x.prenda === p.id);
+      if (!z) { z = ponerPieza(p, sitioInicial(p)); hayCambios = true; }
+      elegir(z);
+    } }, rellenarFoto(crear("span", { className: "marco" }), p));
+    b.dataset.prenda = p.id;
+    b.setAttribute("aria-label", p.nombre);
+    return crear("li", {}, b);
+  }));
+  elegir(elegida);
+}
+$("#look-categoria").addEventListener("change", pintarSelector);
+
+function abrirLook(look) {
+  if (!prendas.length) return avisar("Añade primero alguna prenda a tu armario");
+  lookAbierto = look;
+  piezas = [];
+  elegida = gesto = null;
+  dedos.clear();
+  lienzo.replaceChildren();
+  formLook.reset();
+  formLook.elements.nombre.value = look?.nombre ?? "";
+  $(".error", formLook).textContent = "";
+  $("#btn-borrar-look").hidden = !look;
+  $("#look-categoria").replaceChildren(new Option("Todas las prendas", ""), ...categorias.filter((c) => prendas.some((p) => p.categoria_id === c.id)).map((c) => new Option(c.nombre, c.id)));
+  dlgLook.showModal();
+  for (const { prenda, x, y, w } of look?.piezas ?? []) if (buscarPrenda(prenda)) ponerPieza(buscarPrenda(prenda), { x, y, w });
+  pintarSelector();
+  elegir(null);
+  hayCambios = false;
+}
+const puedeCerrarLook = () => !guardando && (!hayCambios || confirm("¿Salir sin guardar los cambios de este look?"));
+formLook.elements.nombre.addEventListener("input", () => (hayCambios = true));
+$("#btn-cerrar-look").addEventListener("click", () => { if (puedeCerrarLook()) dlgLook.close(); });
+dlgLook.addEventListener("cancel", (e) => { if (e.target === dlgLook && !puedeCerrarLook()) e.preventDefault(); });
+
+formLook.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (guardando) return;
+  const error = $(".error", formLook), original = lookAbierto;
+  error.textContent = piezas.length ? "" : "Pon al menos una prenda en el look.";
+  if (!piezas.length) return;
+  guardando = true;
+  try {
+    const redondear = (n) => Math.round(n * 100) / 100;
+    const datos = {
+      nombre: formLook.elements.nombre.value.trim() || `Look ${looks.length + 1}`,
+      piezas: piezas.map((z) => ({ prenda: z.prenda, x: redondear(z.x), y: redondear(z.y), w: redondear(z.w) })),
+    };
+    const tabla = sb.from("looks");
+    const fila = await ocupado($("[type=submit]", formLook), "Guardando…", () =>
+      pedir((original ? tabla.update(datos).eq("id", original.id) : tabla.insert(datos)).select().single()));
+    looks = original ? looks.map((l) => (l.id === fila.id ? fila : l)) : [fila, ...looks];
+    dlgLook.close();
+    pintar();
+    avisar("Look guardado");
+  } catch (err) { error.textContent = explicar(err); }
+  finally { guardando = false; }
+});
+$("#btn-borrar-look").addEventListener("click", async () => {
+  const look = lookAbierto;
+  if (guardando || !confirm(`¿Borrar el look «${look.nombre}»? Tus prendas no se borran.`)) return;
+  guardando = true;
+  try {
+    await ocupado($("#btn-borrar-look"), "Borrando…", () => pedir(sb.from("looks").delete().eq("id", look.id)));
+    looks = looks.filter((l) => l.id !== look.id);
+    dlgLook.close();
+    pintar();
+    avisar("Look borrado");
+  } catch (err) { $(".error", formLook).textContent = explicar(err); }
+  finally { guardando = false; }
+});
+
 // ---------- Botones generales y arranque ----------
-$("#btn-nueva").addEventListener("click", () => abrirPrenda(null));
+$("#btn-nueva").addEventListener("click", () => (seccion === "looks" ? abrirLook(null) : abrirPrenda(null)));
 $("#btn-categorias").addEventListener("click", () => { $(".error", dlgCategorias).textContent = ""; pintarCategorias(); dlgCategorias.showModal(); });
 for (const b of document.querySelectorAll("[data-cerrar]")) b.addEventListener("click", () => { if (!guardando) b.closest("dialog").close(); });
 $("#btn-reintentar").addEventListener("click", () => location.reload());
