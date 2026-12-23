@@ -45,7 +45,16 @@ textarea { resize: vertical; }
 .cabecera { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px max(20px, env(safe-area-inset-left)); padding-top: max(14px, env(safe-area-inset-top)); background: var(--noche); color: #fff; }
 .acciones { display: flex; gap: 8px; }
 .acciones .boton { padding: 0 13px; }
-.chips { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; overflow-x: auto; padding: 12px 20px; background: var(--fondo); scrollbar-width: none; }
+.herramientas { position: sticky; top: 0; z-index: 2; background: var(--fondo); }
+.buscador { display: flex; gap: 8px; max-width: 720px; padding: 12px 20px 0; }
+.buscador input { min-width: 0; background: var(--papel); text-overflow: ellipsis; }
+.buscador .boton { flex: none; }
+.buscador .boton.activo { background: var(--noche); border-color: var(--noche); color: #fff; }
+.filtros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 720px; padding: 12px 20px 0; }
+.filtros label { min-width: 0; }
+.resumen { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding: 0 20px 6px; }
+.resumen button { min-height: 40px; padding: 0; border: 0; background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 12px 20px; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; min-height: 40px; padding: 0 14px; border: 1px solid var(--linea); border-radius: 20px; background: var(--papel); font-weight: 500; cursor: pointer; }
 .chip span { color: var(--suave); font-variant-numeric: tabular-nums; }
@@ -103,6 +112,8 @@ dialog .error { margin-top: 12px; }
 #aviso { position: fixed; z-index: 5; left: 50%; bottom: 90px; translate: -50%; max-width: calc(100vw - 32px); padding: 11px 18px; border-radius: 10px; background: var(--noche); color: #fff; font-weight: 500; }
 #aviso:empty { display: none; }
 @media (max-width: 620px) {
+  .filtros { grid-template-columns: 1fr 1fr; }
+  .filtros label:last-child { grid-column: 1 / -1; }
   dialog { padding: 18px; }
   .dlg-cuerpo { grid-template-columns: 1fr; gap: 16px; }
   .foto { width: 150px; justify-self: center; }

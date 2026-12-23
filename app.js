@@ -15,6 +15,8 @@ const $ = (selector, dentro = document) => dentro.querySelector(selector);
 let sb, usuario;
 let categorias = [], prendas = [];
 let filtro = null;        // id de la categoría elegida, o null = todas
+let busqueda = "";
+const filtros = { color: "", temporada: "", ubicacion: "" };
 let editando = null;      // prenda abierta en el formulario, o null = nueva
 let fotoNueva = null;     // foto ya reducida, pendiente de subir
 let procesoFoto = 0;      // para ignorar una foto si después se elige otra
@@ -148,10 +150,62 @@ async function abrirArmario(sesion) {
   }
 }
 
+// ---------- Buscar y filtrar ----------
+const SIN_INDICAR = "\u0000sin";
+// "Cajón 2" y "cajon 2" cuentan como lo mismo
+const normalizar = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/\s+/g, " ");
+const hayFiltros = () => Boolean(normalizar(busqueda) || Object.values(filtros).some(Boolean));
+
+function coincide(p) {
+  for (const [campo, valor] of Object.entries(filtros)) {
+    if (valor && (normalizar(p[campo]) || SIN_INDICAR) !== valor) return false;
+  }
+  const categoria = categorias.find((c) => c.id === p.categoria_id)?.nombre;
+  const texto = normalizar([p.nombre, categoria, p.color, p.temporada, p.ubicacion, p.notas].filter(Boolean).join(" "));
+  return normalizar(busqueda).split(" ").every((palabra) => texto.includes(palabra));
+}
+// En cada desplegable solo salen los valores que usan tus prendas
+function pintarFiltros() {
+  let activos = 0;
+  for (const campo of Object.keys(filtros)) {
+    const valores = new Map();
+    for (const p of prendas) if (normalizar(p[campo]) && !valores.has(normalizar(p[campo]))) valores.set(normalizar(p[campo]), p[campo]);
+    const lista = [...valores].sort((a, b) => a[1].localeCompare(b[1], "es", { numeric: true }));
+    if (prendas.some((p) => !normalizar(p[campo]))) lista.push([SIN_INDICAR, "Sin indicar"]);
+    if (!lista.some(([valor]) => valor === filtros[campo])) filtros[campo] = "";
+    const select = $(`[data-filtro=${campo}]`);
+    select.replaceChildren(new Option("Todos", ""), ...lista.map(([valor, texto]) => new Option(texto, valor)));
+    if (campo === "temporada") select.options[0].text = "Todas";
+    select.value = filtros[campo];
+    if (filtros[campo]) activos++;
+  }
+  $("#btn-filtros").textContent = activos ? `Filtros (${activos})` : "Filtros";
+  $("#btn-filtros").classList.toggle("activo", activos > 0);
+}
+function limpiarFiltros() {
+  busqueda = $("#buscar").value = "";
+  for (const campo of Object.keys(filtros)) filtros[campo] = "";
+}
+$("#buscar").addEventListener("input", (e) => { busqueda = e.target.value; pintar(); });
+$("#buscar").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });   // esconde el teclado del móvil
+$("#btn-filtros").addEventListener("click", (e) => {
+  const panel = $("#filtros");
+  panel.hidden = !panel.hidden;
+  e.currentTarget.setAttribute("aria-expanded", !panel.hidden);
+});
+for (const s of document.querySelectorAll("[data-filtro]")) s.addEventListener("change", () => { filtros[s.dataset.filtro] = s.value; pintar(); });
+$("#btn-limpiar").addEventListener("click", () => { limpiarFiltros(); pintar(); });
+
 // ---------- Pintar el armario ----------
 function pintar() {
   if (!categorias.some((c) => c.id === filtro)) filtro = null;
-  const cuantas = (id) => prendas.filter((p) => p.categoria_id === id).length;
+  pintarFiltros();
+  const filtrando = hayFiltros();
+  const elegidas = filtrando ? prendas.filter(coincide) : prendas;
+  const cuantas = (id) => elegidas.filter((p) => p.categoria_id === id).length;
+  const total = filtro ? cuantas(filtro) : elegidas.length;
+  $("#resumen").hidden = !filtrando;
+  $("#total").textContent = filtrando ? (total === 1 ? "1 prenda" : `${total} prendas`) : "";
 
   const chip = (id, nombre, total) => {
     const b = crear("button", { type: "button", className: "chip", onclick: () => { filtro = id; pintar(); scrollTo(0, 0); } }, nombre + " ", crear("span", { textContent: total }));
@@ -159,29 +213,37 @@ function pintar() {
     return b;
   };
   const chips = $("#chips"), posicion = chips.scrollLeft;
-  chips.replaceChildren(chip(null, "Todo", prendas.length), ...categorias.map((c) => chip(c.id, c.nombre, cuantas(c.id))));
+  chips.replaceChildren(chip(null, "Todo", elegidas.length), ...categorias.map((c) => chip(c.id, c.nombre, cuantas(c.id))));
   chips.scrollLeft = posicion;
 
   observador.disconnect();
   const visibles = categorias.filter((c) => (filtro ? c.id === filtro : cuantas(c.id)));
   const armario = $("#armario");
-  armario.className = filtro ? "todas" : "";
+  armario.className = filtro || filtrando ? "todas" : "";
   if (!visibles.some((c) => cuantas(c.id))) {
     const nombre = categorias.find((c) => c.id === filtro)?.nombre;
     armario.replaceChildren(crear("div", { className: "vacio" },
-      crear("h2", { textContent: nombre ? `No hay nada en «${nombre}»` : "Tu armario está vacío" }),
-      crear("p", { textContent: "Pulsa «Añadir prenda» y cuelga la primera. Una foto sobre la cama o en una percha vale perfectamente." })));
+      crear("h2", { textContent: filtrando ? (nombre ? `Nada coincide en «${nombre}»` : "Ninguna prenda coincide") : nombre ? `No hay nada en «${nombre}»` : "Tu armario está vacío" }),
+      crear("p", { textContent: filtrando ? (nombre && elegidas.length ? "Hay resultados en otras categorías: pulsa «Todo» para verlos." : "Prueba con menos palabras o quita algún filtro.") : "Pulsa «Añadir prenda» y cuelga la primera. Una foto sobre la cama o en una percha vale perfectamente." })));
     return;
   }
   armario.replaceChildren(...visibles.map((c) =>
     crear("section", { className: "barra" },
       crear("h2", { textContent: c.nombre }),
       crear("div", { className: "perchero" },
-        crear("ul", { className: "colgadas" }, ...prendas.filter((p) => p.categoria_id === c.id).map(tarjeta))))));
+        crear("ul", { className: "colgadas" }, ...elegidas.filter((p) => p.categoria_id === c.id).map(tarjeta))))));
 }
+// Reutiliza las tarjetas ya creadas para que las fotos no parpadeen al buscar
+const tarjetas = new WeakMap();
 function tarjeta(p) {
+  if (!tarjetas.has(p)) tarjetas.set(p, crearTarjeta(p));
+  const li = tarjetas.get(p), marco = $(".marco", li);
+  if (p.foto && !$("img", marco)) observador.observe(marco);
+  return li;
+}
+function crearTarjeta(p) {
   const marco = crear("span", { className: "marco", textContent: p.foto ? "" : "Sin foto" });
-  if (p.foto) { marco.dataset.foto = p.foto; observador.observe(marco); }
+  if (p.foto) marco.dataset.foto = p.foto;
   const boton = crear("button", { type: "button", className: "prenda", onclick: () => abrirPrenda(p) }, marco, crear("strong", { textContent: p.nombre }));
   const detalle = [p.color, p.ubicacion].filter(Boolean).join(", ");
   if (detalle) boton.append(crear("small", { textContent: detalle }));
@@ -263,6 +325,7 @@ formPrenda.addEventListener("submit", async (e) => {
       const fila = await pedir((original ? tabla.update(datos).eq("id", original.id) : tabla.insert(datos)).select().single());
       if (original) prendas = prendas.map((p) => (p.id === fila.id ? fila : p));
       else prendas.unshift(fila);
+      if (!coincide(fila)) limpiarFiltros();   // que la prenda recién guardada siempre se vea
     });
     if (subida && original?.foto) borrarFoto(original.foto);
     dlgPrenda.close();

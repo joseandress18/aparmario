@@ -12,10 +12,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Figtree:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=3">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="config.js"></script>
-  <script defer src="app.js"></script>
+  <script defer src="app.js?v=3"></script>
 </head>
 <body>
   <p id="cargando" class="aviso-central" role="status">Abriendo el armario…</p>
@@ -50,7 +50,22 @@
         <button class="boton claro" id="btn-salir" type="button">Salir</button>
       </div>
     </header>
-    <nav id="chips" class="chips" aria-label="Categorías"></nav>
+    <div class="herramientas">
+      <div class="buscador" role="search">
+        <input id="buscar" type="search" aria-label="Buscar prendas" placeholder="Buscar: camiseta verde, cajón 2…" autocomplete="off" enterkeyhint="search">
+        <button class="boton" id="btn-filtros" type="button" aria-expanded="false" aria-controls="filtros">Filtros</button>
+      </div>
+      <div id="filtros" class="filtros" hidden>
+        <label>Color <select data-filtro="color"></select></label>
+        <label>Temporada <select data-filtro="temporada"></select></label>
+        <label>Dónde está <select data-filtro="ubicacion"></select></label>
+      </div>
+      <nav id="chips" class="chips" aria-label="Categorías"></nav>
+      <div id="resumen" class="resumen" hidden>
+        <span id="total" role="status"></span>
+        <button id="btn-limpiar" type="button">Quitar búsqueda y filtros</button>
+      </div>
+    </div>
     <main id="armario"></main>
     <button class="boton principal flotante" id="btn-nueva" type="button">Añadir prenda</button>
   </div>
