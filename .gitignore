@@ -5,3 +5,5 @@ desktop.ini
 .claude/settings.local.json
 # Copias de seguridad: contienen tus fotos, no se publican
 *.zip
+# Imágenes personales: no se publican salvo que se decida
+img/
