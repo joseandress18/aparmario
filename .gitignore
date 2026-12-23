@@ -7,3 +7,7 @@ desktop.ini
 *.zip
 # Imágenes personales: no se publican salvo que se decida
 img/
+# Contraseñas: nunca se publican
+/contrase*/
+*contrase*
+*password*

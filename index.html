@@ -4,18 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#17324d">
+  <meta name="theme-color" content="#ffffff">
   <title>Aparmario</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2317324d'/%3E%3Cpath d='M13 10a3 3 0 1 1 4 2.8c-.7.3-1 .7-1 1.5L26 21c1 .8.6 2-.6 2H6.600c-1.200 0-1.600-1.200-.6-2l10-6.700' fill='none' stroke='%23ffc93c' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d0d0d'/%3E%3Cpath d='M13 10a3 3 0 1 1 4 2.8c-.7.3-1 .7-1 1.5L26 21c1 .8.6 2-.6 2H6.600c-1.200 0-1.600-1.200-.6-2l10-6.700' fill='none' stroke='%23ffffff' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="apple-touch-icon" href="icono-180.png">
   <link rel="manifest" href="manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Figtree:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+  <link rel="stylesheet" href="styles.css?v=8">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="config.js"></script>
-  <script defer src="app.js?v=7"></script>
+  <script defer src="app.js?v=8"></script>
 </head>
 <body>
   <p id="cargando" class="aviso-central" role="status">Abriendo el armario…</p>
@@ -44,20 +44,22 @@
 
   <div id="vista-armario" hidden>
     <header class="cabecera">
-      <h1 class="marca">Aparmario</h1>
-      <div class="acciones">
-        <button class="boton claro" id="btn-categorias" type="button">Categorías</button>
-        <button class="boton claro" id="btn-salir" type="button">Salir</button>
-      </div>
+      <button class="enlace" id="btn-menu" type="button" aria-haspopup="dialog">Menú</button>
+      <a class="marca" href="#/" aria-label="Aparmario, inicio">Aparmario</a>
+      <nav aria-label="Accesos">
+        <a class="enlace ancho" href="#/ropa" data-seccion="prendas">Ropa</a>
+        <a class="enlace ancho" href="#/looks" data-seccion="looks">Looks</a>
+        <button class="enlace" id="btn-buscar" type="button">Buscar</button>
+      </nav>
     </header>
-    <nav class="pestanas" aria-label="Secciones">
-      <button type="button" data-seccion="prendas" aria-current="page">Prendas</button>
-      <button type="button" data-seccion="looks">Looks</button>
-      <button type="button" id="btn-copia">Copia de seguridad</button>
-    </nav>
-    <div class="herramientas">
-      <div class="buscador" role="search">
-        <input id="buscar" type="search" aria-label="Buscar prendas" placeholder="Buscar: camiseta verde, cajón 2…" autocomplete="off" enterkeyhint="search">
+    <main id="inicio"></main>
+    <main id="ropa" hidden>
+      <div class="titular">
+        <h1 id="titulo-ropa"></h1>
+        <span id="total" role="status"></span>
+      </div>
+      <div class="herramientas">
+        <input id="buscar" type="search" aria-label="Buscar prendas" placeholder="Busca por nombre, color o sitio" autocomplete="off" enterkeyhint="search">
         <button class="boton" id="btn-filtros" type="button" aria-expanded="false" aria-controls="filtros">Filtros</button>
       </div>
       <div id="filtros" class="filtros" hidden>
@@ -65,23 +67,56 @@
         <label>Temporada <select data-filtro="temporada"></select></label>
         <label>Dónde está <select data-filtro="ubicacion"></select></label>
       </div>
-      <nav id="chips" class="chips" aria-label="Categorías"></nav>
-      <div id="resumen" class="resumen" hidden>
-        <span id="total" role="status"></span>
-        <button id="btn-limpiar" type="button">Quitar búsqueda y filtros</button>
-      </div>
-    </div>
-    <main id="armario"></main>
+      <p id="resumen" class="resumen" hidden><button class="enlace subrayado" id="btn-limpiar" type="button">Quitar búsqueda y filtros</button></p>
+      <div id="armario"></div>
+    </main>
+    <main id="ficha" hidden></main>
     <main id="looks" hidden>
+      <div class="titular"><h1>Looks</h1></div>
       <div class="barra-muneco">
-        <button class="boton" id="btn-muneco" type="button">Añadir mi muñeco</button>
+        <button class="boton principal" id="btn-crear-look" type="button">Crear look</button>
+        <button class="boton solo-admin" id="btn-muneco" type="button">Añadir mi muñeco</button>
         <span id="estado-muneco" role="status"></span>
         <input id="campo-muneco" type="file" accept="image/*" hidden>
       </div>
       <div id="lista-looks"></div>
     </main>
-    <button class="boton principal flotante" id="btn-nueva" type="button">Añadir prenda</button>
+    <div class="barra-admin solo-admin" role="toolbar" aria-label="Administrar">
+      <button class="boton principal" id="btn-nueva" type="button">Añadir prenda</button>
+      <button class="enlace" id="btn-categorias" type="button">Categorías</button>
+      <button class="enlace" id="btn-copia" type="button">Copia</button>
+      <button class="enlace" id="btn-fin-admin" type="button">Terminar</button>
+    </div>
   </div>
+
+  <dialog id="menu" aria-label="Menú">
+    <div class="menu-cab">
+      <button class="enlace" type="button" data-cerrar>Cerrar</button>
+      <a class="marca" href="#/" aria-label="Aparmario, inicio">Aparmario</a>
+    </div>
+    <div class="menu-cuerpo">
+      <nav id="menu-lista" aria-label="Categorías"></nav>
+      <div id="menu-previa" aria-hidden="true"></div>
+    </div>
+    <div class="menu-pie">
+      <button class="enlace" id="btn-admin" type="button">Administrar</button>
+      <button class="enlace" id="btn-salir" type="button">Cerrar sesión</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-admin" aria-labelledby="titulo-admin">
+    <div class="dlg-cab">
+      <h2 id="titulo-admin">Administrar</h2>
+      <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+    </div>
+    <form id="form-admin">
+      <p>Escribe tu contraseña para añadir, editar o borrar prendas.</p>
+      <input name="correo" type="email" autocomplete="username" readonly hidden>
+      <label>Contraseña <input name="clave" type="password" autocomplete="current-password" required></label>
+      <p class="error" role="alert"></p>
+      <button class="boton principal" type="submit">Entrar como administrador</button>
+    </form>
+  </dialog>
 
   <dialog id="dlg-prenda" aria-labelledby="titulo-prenda">
     <form id="form-prenda">

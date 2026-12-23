@@ -122,10 +122,13 @@ async function separarFondo(img) {
 }
 async function quitarFondo(blob) {
   const img = await createImageBitmap(blob);
-  let { mini, x0, y0, x1, y1 } = await separarFondo(img);
-  x0 = Math.max(0, x0 - 3) / LADO; y0 = Math.max(0, y0 - 3) / LADO;
-  x1 = Math.min(LADO, x1 + 4) / LADO; y1 = Math.min(LADO, y1 + 4) / LADO;
-  const ancho = (x1 - x0) * img.width, alto = (y1 - y0) * img.height;
+  const { mini, x0, y0, x1, y1 } = await separarFondo(img);
+  return exportarRecorte(img, { x0: x0 - 3, y0: y0 - 3, x1: x1 + 4, y1: y1 + 4 }, mini);
+}
+// Recorta los márgenes y guarda con transparencia. "caja" va en píxeles de LADO x LADO
+async function exportarRecorte(img, caja, mini) {
+  const x0 = Math.max(0, caja.x0) / LADO, y0 = Math.max(0, caja.y0) / LADO;
+  const ancho = (Math.min(LADO, caja.x1) / LADO - x0) * img.width, alto = (Math.min(LADO, caja.y1) / LADO - y0) * img.height;
   // WebP ocupa poco. Donde no se puede crear (algunos iPhone) se usa PNG más pequeño
   for (const [tipo, lado, limite] of [["image/webp", 1100, Infinity], ["image/png", 800, 700], ["image/png", 600, Infinity]]) {
     const k = Math.min(1, lado / Math.max(ancho, alto));
@@ -133,13 +136,30 @@ async function quitarFondo(blob) {
     const ctx = lienzo.getContext("2d");
     ctx.imageSmoothingQuality = "high";
     const zona = [-x0 * img.width * k, -y0 * img.height * k, img.width * k, img.height * k];
-    ctx.drawImage(mini, ...zona);
-    ctx.globalCompositeOperation = "source-in";
+    if (mini) { ctx.drawImage(mini, ...zona); ctx.globalCompositeOperation = "source-in"; }
     ctx.drawImage(img, ...zona);
     const foto = await new Promise((ok) => lienzo.toBlob(ok, tipo, 0.85));
     if (foto?.type === tipo && foto.size <= limite * 1024) { img.close(); return foto; }
   }
   throw new Error("no se ha podido preparar la foto sin fondo.");
+}
+// Si la foto ya viene sin fondo (PNG o WebP transparente), lo respeta. Si no, devuelve null
+async function prepararTransparente(archivo) {
+  if (!/png|webp|avif/.test(archivo.type)) return null;
+  const img = await createImageBitmap(archivo).catch(() => null);
+  if (!img) return null;
+  const ctx = crear("canvas", { width: LADO, height: LADO }).getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, LADO, LADO);
+  const { data } = ctx.getImageData(0, 0, LADO, LADO);
+  let vacios = 0;
+  const caja = { x0: LADO, y0: LADO, x1: 0, y1: 0 };
+  for (let p = 0; p < LADO * LADO; p++) {
+    const a = data[p * 4 + 3], x = p % LADO, y = (p - x) / LADO;
+    if (a < 128) vacios++;
+    if (a > 25) { caja.x0 = Math.min(caja.x0, x - 1); caja.x1 = Math.max(caja.x1, x + 2); caja.y0 = Math.min(caja.y0, y - 1); caja.y1 = Math.max(caja.y1, y + 2); }
+  }
+  if (vacios < LADO * LADO * 0.02 || caja.x1 === 0) { img.close(); return null; }
+  return exportarRecorte(img, caja);
 }
 
 // Descarga cada foto una sola vez y la guarda en el navegador, para gastar menos datos
@@ -176,7 +196,12 @@ const observador = new IntersectionObserver((entradas) => {
     if (!isIntersecting) continue;
     observador.unobserve(target);
     enlaceFoto(target.dataset.foto).then(
-      (url) => target.replaceChildren(crear("img", { src: url, alt: "" })),
+      (url) => {
+        target.replaceChildren(crear("img", { src: url, alt: "" }));
+        // Si lleva capucha, la percha queda por dentro y solo asoma el gancho
+        const { foto, percha } = target.dataset;
+        if (percha === "hombros") medirHombros(foto).then(() => { if (hombros.get(foto) > 0.2) target.dataset.percha = "capucha"; }, console.warn);
+      },
       () => (target.textContent = "Foto no disponible"));
   }
 }, { rootMargin: "300px" });
@@ -203,7 +228,8 @@ async function abrirArmario(sesion) {
         { onConflict: "user_id,nombre", ignoreDuplicates: true }));
       categorias = await leerCategorias();
     }
-    irA("prendas");
+    ponerAdmin(sessionStorage.getItem("aparmario-admin") === "1");
+    aplicarRuta();
     mostrar("vista-armario");
   } catch (e) {
     $("#texto-error").textContent = explicar(e);
@@ -259,42 +285,88 @@ $("#btn-limpiar").addEventListener("click", () => { limpiarFiltros(); pintar(); 
 
 // ---------- Pintar el armario ----------
 function pintar() {
-  if (seccion === "looks") return pintarLooks();
-  if (!categorias.some((c) => c.id === filtro)) filtro = null;
-  pintarFiltros();
-  const filtrando = hayFiltros();
-  const elegidas = filtrando ? prendas.filter(coincide) : prendas;
-  const cuantas = (id) => elegidas.filter((p) => p.categoria_id === id).length;
-  const total = filtro ? cuantas(filtro) : elegidas.length;
-  $("#resumen").hidden = !filtrando;
-  $("#total").textContent = filtrando ? (total === 1 ? "1 prenda" : `${total} prendas`) : "";
-
-  const chip = (id, nombre, total) => {
-    const b = crear("button", { type: "button", className: "chip", onclick: () => { filtro = id; pintar(); scrollTo(0, 0); } }, nombre + " ", crear("span", { textContent: total }));
-    b.setAttribute("aria-pressed", filtro === id);
-    return b;
-  };
-  const chips = $("#chips"), posicion = chips.scrollLeft;
-  chips.replaceChildren(chip(null, "Todo", elegidas.length), ...categorias.map((c) => chip(c.id, c.nombre, cuantas(c.id))));
-  chips.scrollLeft = posicion;
-
   observador.disconnect();
-  const visibles = categorias.filter((c) => (filtro ? c.id === filtro : cuantas(c.id)));
+  ({ inicio: pintarInicio, prendas: pintarRopa, ficha: pintarFicha, looks: pintarLooks })[seccion]();
+}
+const nombreCategoria = (id) => categorias.find((c) => c.id === id)?.nombre ?? "";
+const deCategoria = (id) => prendas.filter((p) => p.categoria_id === id);
+// Cada tipo de prenda cuelga de su percha
+function marcoDe(p) {
+  const marco = crear("span", { className: "marco", textContent: p.foto ? "" : "Sin foto" });
+  if (p.foto) marco.dataset.foto = p.foto;
+  marco.classList.toggle("recorte", esRecorte(p.foto));
+  const { capa } = tipoPrenda(p);
+  if (capa === 1) marco.dataset.percha = "pinzas";
+  else if (capa >= 2 && capa <= 5) marco.dataset.percha = "hombros";
+  return marco;
+}
+function marcoVisible(p) {
+  const marco = marcoDe(p);
+  if (p.foto) observador.observe(marco);
+  return marco;
+}
+const vacio = (titulo, texto, ...mas) => crear("div", { className: "vacio" }, crear("h2", { textContent: titulo }), crear("p", { textContent: texto }), ...mas);
+function avisoArmarioVacio() {
+  const boton = crear("button", { type: "button", className: "boton principal", textContent: admin ? "Añadir prenda" : "Entrar como administrador", onclick: () => (admin ? abrirPrenda(null) : pedirAdmin()) });
+  return vacio("Tu armario está vacío", admin ? "Añade la primera prenda. Si la foto ya viene sin fondo, mejor." : "Entra como administrador para añadir tus prendas.", boton);
+}
+
+function pintarInicio() {
+  const zona = $("#inicio");
+  if (!prendas.length) return zona.replaceChildren(avisoArmarioVacio());
+  // En portada, la última prenda con foto (mejor si está recortada)
+  const ultima = prendas.find((p) => esRecorte(p.foto)) || prendas.find((p) => p.foto) || prendas[0];
+  const portada = crear("a", { className: "portada", href: "#/p/" + ultima.id },
+    crear("span", { className: "nuevo", textContent: "Nuevo", ariaHidden: "true" }),
+    ultima.foto ? rellenarFoto(crear("span", { className: "muestra" }), ultima) : "",
+    crear("span", { className: "pie", textContent: ultima.nombre }));
+  const tiendas = categorias.filter((c) => deCategoria(c.id).length).map((c) => {
+    const suyas = deCategoria(c.id);
+    return crear("a", { className: "tienda", href: "#/c/" + c.id }, marcoVisible(suyas.find((p) => p.foto) || suyas[0]),
+      crear("strong", {}, c.nombre, crear("span", { textContent: suyas.length })));
+  });
+  zona.replaceChildren(portada, crear("nav", { className: "tiendas", ariaLabel: "Categorías" }, ...tiendas));
+}
+
+function pintarRopa() {
+  pintarFiltros();
+  const filtrando = hayFiltros(), nombre = nombreCategoria(filtro);
+  const coinciden = filtrando ? prendas.filter(coincide) : prendas;
+  const elegidas = filtro ? coinciden.filter((p) => p.categoria_id === filtro) : coinciden;
+  $("#titulo-ropa").textContent = nombre || "Toda la ropa";
+  $("#total").textContent = elegidas.length;
+  $("#resumen").hidden = !filtrando;
   const armario = $("#armario");
-  armario.className = filtro || filtrando ? "todas" : "";
-  if (!visibles.some((c) => cuantas(c.id))) {
-    const nombre = categorias.find((c) => c.id === filtro)?.nombre;
-    armario.replaceChildren(crear("div", { className: "vacio" },
-      crear("h2", { textContent: filtrando ? (nombre ? `Nada coincide en «${nombre}»` : "Ninguna prenda coincide") : nombre ? `No hay nada en «${nombre}»` : "Tu armario está vacío" }),
-      crear("p", { textContent: filtrando ? (nombre && elegidas.length ? "Hay resultados en otras categorías: pulsa «Todo» para verlos." : "Prueba con menos palabras o quita algún filtro.") : "Pulsa «Añadir prenda» y cuelga la primera. Una foto sobre la cama o en una percha vale perfectamente." })));
+  if (!elegidas.length) {
+    armario.replaceChildren(!prendas.length ? avisoArmarioVacio()
+      : filtrando ? vacio(nombre ? `Nada coincide en «${nombre}»` : "Ninguna prenda coincide", "Prueba con menos palabras o quita algún filtro.",
+          ...(coinciden.length ? [crear("a", { className: "enlace subrayado", href: "#/ropa", textContent: `Ver ${coinciden.length} en toda la ropa` })] : []))
+      : vacio(`No hay nada en «${nombre}»`, "Cuando añadas prendas a esta categoría, aparecerán aquí."));
     return;
   }
-  armario.replaceChildren(...visibles.map((c) =>
-    crear("section", { className: "barra" },
-      crear("h2", { textContent: c.nombre }),
-      crear("div", { className: "perchero" },
-        crear("ul", { className: "colgadas" }, ...elegidas.filter((p) => p.categoria_id === c.id).map(tarjeta))))));
+  const grupos = categorias.map((c) => [c, elegidas.filter((p) => p.categoria_id === c.id)]).filter(([, suyas]) => suyas.length);
+  armario.replaceChildren(...grupos.map(([c, suyas]) => crear("section", { className: "barra" },
+    ...(filtro ? [] : [crear("h2", { textContent: c.nombre })]),
+    crear("ul", { className: "colgadas" }, ...suyas.map(tarjeta)))));
 }
+
+function pintarFicha() {
+  const p = buscarPrenda(fichaId);
+  if (!p) return navegar("#/ropa", true);
+  const datos = [["Color", p.color], ["Temporada", p.temporada], ["Dónde está", p.ubicacion], ["Notas", p.notas]].filter(([, v]) => v);
+  const otras = deCategoria(p.categoria_id).filter((x) => x !== p).slice(0, 8);
+  $("#ficha").replaceChildren(
+    crear("article", { className: "ficha" }, marcoVisible(p),
+      crear("div", { className: "ficha-datos" },
+        crear("a", { className: "enlace subrayado", href: "#/c/" + p.categoria_id, textContent: nombreCategoria(p.categoria_id) }),
+        crear("h1", { textContent: p.nombre }),
+        crear("dl", {}, ...datos.flatMap(([k, v]) => [crear("dt", { textContent: k }), crear("dd", { textContent: v })])),
+        crear("div", { className: "ficha-botones" },
+          crear("button", { type: "button", className: "boton principal", textContent: "Crear look con esta prenda", hidden: Boolean(errorLooks), onclick: () => abrirLook(null, p) }),
+          crear("button", { type: "button", className: "boton solo-admin", textContent: "Editar", onclick: () => abrirPrenda(p) })))),
+    ...(otras.length ? [crear("section", { className: "barra" }, crear("h2", { textContent: "Más en " + nombreCategoria(p.categoria_id) }), crear("ul", { className: "colgadas" }, ...otras.map(tarjeta)))] : []));
+}
+
 // Reutiliza las tarjetas ya creadas para que las fotos no parpadeen al buscar
 const tarjetas = new WeakMap();
 function tarjeta(p) {
@@ -304,10 +376,8 @@ function tarjeta(p) {
   return li;
 }
 function crearTarjeta(p) {
-  const marco = crear("span", { className: "marco", textContent: p.foto ? "" : "Sin foto" });
-  if (p.foto) marco.dataset.foto = p.foto;
-  marco.classList.toggle("recorte", esRecorte(p.foto));
-  const boton = crear("button", { type: "button", className: "prenda", onclick: () => abrirPrenda(p) }, marco, crear("strong", { textContent: p.nombre }));
+  // Como administrador se edita; como usuario se ve la ficha
+  const boton = crear("button", { type: "button", className: "prenda", onclick: () => (admin ? abrirPrenda(p) : navegar("#/p/" + p.id)) }, marcoDe(p), crear("strong", { textContent: p.nombre }));
   const detalle = [p.color, p.ubicacion].filter(Boolean).join(", ");
   if (detalle) boton.append(crear("small", { textContent: detalle }));
   return crear("li", {}, boton);
@@ -376,11 +446,13 @@ $("#campo-foto").addEventListener("change", async (e) => {
   guardar.disabled = true;
   $("#texto-foto").textContent = "Preparando foto…";
   try {
-    const foto = await reducirFoto(archivo);
+    const lista = await prepararTransparente(archivo);
+    const foto = lista || await reducirFoto(archivo);
     if (turno !== procesoFoto) return;
-    fotoBase = { blob: foto, nueva: true };
+    fotoBase = lista ? null : { blob: foto, nueva: true };
     recorte = null;
-    usarFoto(foto, false);
+    usarFoto(foto, Boolean(lista));
+    if (lista) pintarFondo("Ya viene sin fondo: se guarda así.");
   } catch (err) {
     if (turno !== procesoFoto) return;
     error.textContent = explicar(err);
@@ -440,8 +512,7 @@ formPrenda.addEventListener("submit", async (e) => {
     });
     if (subida && original?.foto) borrarFoto(original.foto);
     dlgPrenda.close();
-    if (filtro && filtro !== f.categoria_id.value) filtro = f.categoria_id.value;
-    pintar();
+    if (filtro && filtro !== f.categoria_id.value) navegar("#/c/" + f.categoria_id.value); else pintar();
     avisar(original ? "Cambios guardados" : "Prenda añadida");
   } catch (err) {
     if (subida) borrarFoto(subida);
@@ -506,7 +577,7 @@ formCategoria.addEventListener("submit", (e) => {
 });
 
 // ---------- Looks: lista ----------
-let looks = [], errorLooks = "", sinTablaLooks = false, seccion = "prendas";
+let looks = [], errorLooks = "", sinTablaLooks = false, seccion = "inicio";
 const buscarPrenda = (id) => prendas.find((p) => p.id === id);
 const usosEnLooks = (id) => looks.filter((l) => l.piezas.some((z) => z.prenda === id)).length;
 
@@ -523,18 +594,91 @@ async function leerLooks() {
       ? "Falta un paso en Supabase: ejecuta el archivo supabase/02_looks.sql en el SQL Editor y recarga la página." : explicar(e);
   }
 }
-function irA(nueva) {
-  seccion = nueva;
-  const enLooks = seccion === "looks";
-  for (const b of document.querySelectorAll("[data-seccion]")) b.dataset.seccion === seccion ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
-  $(".herramientas").hidden = $("#armario").hidden = enLooks;
-  $("#looks").hidden = !enLooks;
-  $("#btn-nueva").textContent = enLooks ? "Crear look" : "Añadir prenda";
-  $("#btn-nueva").hidden = enLooks && Boolean(errorLooks);
-  pintar();
+// ---------- Navegación ----------
+// Cada pantalla tiene su dirección (#/ropa, #/c/…, #/p/…, #/looks), así funciona el botón Atrás
+let fichaId = null;
+const alturas = new Map();
+history.scrollRestoration = "manual";
+function navegar(hash, reemplazar = false) {
+  if (hash !== (location.hash || "#/")) {
+    alturas.set(location.hash || "#/", scrollY);
+    history[reemplazar ? "replaceState" : "pushState"](null, "", hash);
+  }
+  aplicarRuta();
   scrollTo(0, 0);
 }
-for (const b of document.querySelectorAll("[data-seccion]")) b.addEventListener("click", () => irA(b.dataset.seccion));
+function aplicarRuta() {
+  const [, tipo, id] = (location.hash || "#/").split("/");
+  filtro = tipo === "c" && nombreCategoria(id) ? id : null;
+  fichaId = tipo === "p" ? id : null;
+  seccion = { ropa: "prendas", c: "prendas", p: "ficha", looks: "looks" }[tipo] || "inicio";
+  for (const [zona, suya] of [["inicio", "inicio"], ["ropa", "prendas"], ["ficha", "ficha"], ["looks", "looks"]]) $("#" + zona).hidden = seccion !== suya;
+  for (const a of document.querySelectorAll("[data-seccion]")) a.dataset.seccion === seccion ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  $("#btn-crear-look").hidden = Boolean(errorLooks);
+  if ($("#menu").open) $("#menu").close();
+  pintar();
+}
+window.addEventListener("popstate", () => {
+  if (!usuario) return;
+  aplicarRuta();
+  scrollTo(0, alturas.get(location.hash || "#/") || 0);
+});
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.('a[href^="#/"]');
+  if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+  e.preventDefault();
+  navegar(a.getAttribute("href"));
+});
+
+function pintarMenu() {
+  const previa = (p) => $("#menu-previa").replaceChildren(...(p ? [marcoVisible(p)] : []));
+  const entrada = (href, texto, total, prenda, clase = "") => {
+    const a = crear("a", { href, className: clase }, texto, crear("span", { textContent: total }));
+    if (href === (location.hash || "#/")) a.setAttribute("aria-current", "page");
+    if (prenda) a.addEventListener("pointerenter", () => previa(prenda));
+    return a;
+  };
+  const conFoto = (lista) => lista.find((p) => esRecorte(p.foto)) || lista.find((p) => p.foto);
+  $("#menu-lista").replaceChildren(
+    entrada("#/ropa", "Toda la ropa", prendas.length, conFoto(prendas)),
+    ...categorias.filter((c) => admin || deCategoria(c.id).length).map((c) => entrada("#/c/" + c.id, c.nombre, deCategoria(c.id).length, conFoto(deCategoria(c.id)))),
+    entrada("#/looks", "Looks", looks.length, null, "aparte"));
+  $("#btn-admin").hidden = admin;
+  previa(conFoto(prendas));
+}
+$("#btn-menu").addEventListener("click", () => { pintarMenu(); $("#menu").showModal(); });
+$("#btn-buscar").addEventListener("click", () => { if (seccion !== "prendas") navegar("#/ropa"); $("#buscar").focus(); });
+
+// ---------- Administrador ----------
+// Evita cambios por accidente. Lo que protege los datos de otras personas es la contraseña y las reglas de Supabase
+let admin = false;
+function ponerAdmin(si) {
+  admin = si;
+  document.body.classList.toggle("admin", si);
+  si ? sessionStorage.setItem("aparmario-admin", "1") : sessionStorage.removeItem("aparmario-admin");
+}
+function pedirAdmin() {
+  const form = $("#form-admin");
+  form.reset();
+  form.elements.correo.value = usuario.email;
+  $(".error", form).textContent = "";
+  $("#dlg-admin").showModal();
+  form.elements.clave.focus();
+}
+$("#btn-admin").addEventListener("click", () => { $("#menu").close(); pedirAdmin(); });
+$("#btn-fin-admin").addEventListener("click", () => { ponerAdmin(false); pintar(); avisar("Modo administrador cerrado"); });
+$("#form-admin").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target, error = $(".error", form);
+  error.textContent = "";
+  try {
+    await ocupado($("[type=submit]", form), "Comprobando…", () => pedir(sb.auth.signInWithPassword({ email: usuario.email, password: form.elements.clave.value })));
+    form.reset();
+    $("#dlg-admin").close();
+    ponerAdmin(true);
+    pintar();
+  } catch (err) { error.textContent = /invalid login/i.test(err?.message) ? "La contraseña no es correcta." : explicar(err); }
+});
 
 function colocar(el, z) {
   el.style.left = z.x + "%";
@@ -549,7 +693,6 @@ function rellenarFoto(el, prenda) {
   return el;
 }
 function pintarLooks() {
-  observador.disconnect();
   $("#btn-muneco").textContent = muneco ? "Cambiar mi muñeco" : "Añadir mi muñeco";
   const zona = $("#lista-looks");
   if (errorLooks || !looks.length) {
@@ -603,7 +746,7 @@ const CAPAS = [
   { capa: 4, si: /sudader|jerse|arriba/, x: 50, w: 46, abajo: 70 },
   { capa: 5, si: /chaquet|abrigo/, x: 50, w: 48, abajo: 72 },
   { capa: 6, si: /gorr|sombrer/, x: 50, y: 13, w: 38, h: 14 },
-  { capa: 0, si: /calcet|media/, x: 87, y: 86, w: 18 },
+  { capa: 0, si: /calcet|media|zapat|calzado|bota|bolso|mochila|cintur|reloj|gafas|accesorio/, x: 87, y: 86, w: 18 },
   { capa: 3, si: /./, x: 50, w: 43, abajo: 67.8 },
 ];
 const tipoPrenda = (prenda) => CAPAS.find((t) => t.si.test(normalizar(categorias.find((c) => c.id === prenda.categoria_id)?.nombre) || "-"));
@@ -850,7 +993,7 @@ function pintarSelector() {
 }
 $("#look-categoria").addEventListener("change", pintarSelector);
 
-function abrirLook(look) {
+function abrirLook(look, conPrenda) {
   if (!prendas.length) return avisar("Añade primero alguna prenda a tu armario");
   lookAbierto = look;
   piezas = [];
@@ -868,6 +1011,7 @@ function abrirLook(look) {
   pintarSelector();
   elegir(null);
   hayCambios = false;
+  if (conPrenda) $(`#look-prendas [data-prenda="${conPrenda.id}"]`)?.click();
 }
 const puedeCerrarLook = () => !guardando && (!hayCambios || confirm("¿Salir sin guardar los cambios de este look?"));
 formLook.elements.nombre.addEventListener("input", () => (hayCambios = true));
@@ -1101,13 +1245,16 @@ $("#campo-copia").addEventListener("change", (e) => {
 });
 
 // ---------- Botones generales y arranque ----------
-$("#btn-nueva").addEventListener("click", () => (seccion === "looks" ? abrirLook(null) : abrirPrenda(null)));
+$("#btn-nueva").addEventListener("click", () => abrirPrenda(null));
+$("#btn-crear-look").addEventListener("click", () => abrirLook(null));
 $("#btn-categorias").addEventListener("click", () => { $(".error", dlgCategorias).textContent = ""; pintarCategorias(); dlgCategorias.showModal(); });
 for (const b of document.querySelectorAll("[data-cerrar]")) b.addEventListener("click", () => { if (!guardando) b.closest("dialog").close(); });
 $("#btn-reintentar").addEventListener("click", () => location.reload());
 $("#btn-salir").addEventListener("click", async () => {
   await sb.auth.signOut({ scope: "local" });
   try { await caches.delete("aparmario-fotos"); } catch {}
+  sessionStorage.removeItem("aparmario-admin");
+  history.replaceState(null, "", "#/");
   location.reload();
 });
 $("#form-login").addEventListener("submit", async (e) => {
