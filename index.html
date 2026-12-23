@@ -12,10 +12,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Figtree:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="config.js"></script>
-  <script defer src="app.js?v=6"></script>
+  <script defer src="app.js?v=7"></script>
 </head>
 <body>
   <p id="cargando" class="aviso-central" role="status">Abriendo el armario…</p>
@@ -72,7 +72,14 @@
       </div>
     </div>
     <main id="armario"></main>
-    <main id="looks" hidden></main>
+    <main id="looks" hidden>
+      <div class="barra-muneco">
+        <button class="boton" id="btn-muneco" type="button">Añadir mi muñeco</button>
+        <span id="estado-muneco" role="status"></span>
+        <input id="campo-muneco" type="file" accept="image/*" hidden>
+      </div>
+      <div id="lista-looks"></div>
+    </main>
     <button class="boton principal flotante" id="btn-nueva" type="button">Añadir prenda</button>
   </div>
 
@@ -116,12 +123,14 @@
     <form id="form-look">
       <div class="look-cab">
         <input name="nombre" maxlength="80" aria-label="Nombre del look" placeholder="Nombre del look" autocomplete="off">
+        <button class="boton" id="btn-vestir" type="button" aria-pressed="false">Muñeco</button>
         <button class="cerrar" id="btn-cerrar-look" type="button" aria-label="Cerrar">×</button>
       </div>
       <div class="mesa">
         <div id="lienzo" class="lienzo"></div>
         <p id="pista">Toca una prenda de abajo para ponerla aquí.</p>
       </div>
+      <p id="nota-look" role="status"></p>
       <div class="controles" id="controles" role="group" aria-label="Prenda seleccionada">
         <button type="button" data-pieza="menos" aria-label="Más pequeña">−</button>
         <button type="button" data-pieza="mas" aria-label="Más grande">+</button>

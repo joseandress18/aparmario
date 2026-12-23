@@ -98,9 +98,8 @@ function pedirMascara(pixeles, lado) {
     actual.postMessage({ id, pixeles, lado });
   });
 }
-async function quitarFondo(blob) {
-  const LADO = 320;                       // tamaño con el que trabaja el modelo
-  const img = await createImageBitmap(blob);
+const LADO = 320;                         // tamaño con el que trabaja el modelo
+async function separarFondo(img) {
   const mini = crear("canvas", { width: LADO, height: LADO }), m = mini.getContext("2d", { willReadFrequently: true });
   m.drawImage(img, 0, 0, LADO, LADO);
   const mascara = await pedirMascara(m.getImageData(0, 0, LADO, LADO).data, LADO);
@@ -119,6 +118,11 @@ async function quitarFondo(blob) {
   }
   if (max < 0.3 || cubiertos < mascara.length * 0.01) throw new Error("no se distingue la prenda. Prueba con una foto más clara o con un fondo de otro color.");
   m.putImageData(capa, 0, 0);
+  return { mini, x0, y0, x1, y1 };
+}
+async function quitarFondo(blob) {
+  const img = await createImageBitmap(blob);
+  let { mini, x0, y0, x1, y1 } = await separarFondo(img);
   x0 = Math.max(0, x0 - 3) / LADO; y0 = Math.max(0, y0 - 3) / LADO;
   x1 = Math.min(LADO, x1 + 4) / LADO; y1 = Math.min(LADO, y1 + 4) / LADO;
   const ancho = (x1 - x0) * img.width, alto = (y1 - y0) * img.height;
@@ -192,7 +196,7 @@ async function abrirArmario(sesion) {
   usuario = sesion.user;
   mostrar("cargando");
   try {
-    [categorias, prendas] = await Promise.all([leerCategorias(), leerPrendas(), leerLooks()]);
+    [categorias, prendas] = await Promise.all([leerCategorias(), leerPrendas(), leerLooks(), leerMuneco()]);
     if (!categorias.length) {
       await pedir(sb.from("categorias").upsert(
         CATEGORIAS_INICIALES.map((nombre, orden) => ({ nombre, orden, user_id: usuario.id })),
@@ -536,6 +540,8 @@ function colocar(el, z) {
   el.style.left = z.x + "%";
   el.style.top = z.y + "%";
   el.style.width = z.w + "%";
+  el.style.height = z.h ? z.h + "%" : "";      // solo tiene alto propio la ropa ajustada al muñeco
+  el.classList.toggle("ajustada", Boolean(z.h));
 }
 function rellenarFoto(el, prenda) {
   el.classList.toggle("recorte", esRecorte(prenda.foto));
@@ -544,7 +550,8 @@ function rellenarFoto(el, prenda) {
 }
 function pintarLooks() {
   observador.disconnect();
-  const zona = $("#looks");
+  $("#btn-muneco").textContent = muneco ? "Cambiar mi muñeco" : "Añadir mi muñeco";
+  const zona = $("#lista-looks");
   if (errorLooks || !looks.length) {
     zona.replaceChildren(crear("div", { className: "vacio" },
       crear("h2", { textContent: errorLooks ? "No se pueden abrir los looks" : "Aún no tienes looks" }),
@@ -553,10 +560,12 @@ function pintarLooks() {
   }
   zona.replaceChildren(crear("ul", { className: "lista-looks" }, ...looks.map((l) => {
     const mini = crear("span", { className: "lienzo" });
+    if (l.piezas.some((z) => z.muneco)) vestir(mini);
     for (const z of l.piezas) {
       const prenda = buscarPrenda(z.prenda);
       if (!prenda) continue;     // la prenda se borró del armario
       const el = crear("span", { className: "pieza" });
+      el.classList.toggle("encima", vaEncima(prenda));
       colocar(el, z);
       mini.append(rellenarFoto(el, prenda));
     }
@@ -564,13 +573,160 @@ function pintarLooks() {
   })));
 }
 
+// ---------- Muñeco ----------
+// Son dos imágenes privadas: la completa y otra solo con la cabeza, que va por delante de la ropa
+let muneco = null;
+async function leerMuneco() {
+  try { muneco = (await pedir(sb.auth.getUser())).user.user_metadata?.muneco || null; }
+  catch (e) { console.warn(e); muneco = usuario.user_metadata?.muneco || null; }
+}
+const guardarMuneco = async (nuevo) => { await pedir(sb.auth.updateUser({ data: { muneco: nuevo } })); muneco = nuevo; };
+async function subirFoto(blob) {
+  const ruta = `${usuario.id}/${crypto.randomUUID()}.${extension(blob)}`;
+  await pedir(sb.storage.from("fotos").upload(ruta, blob, { contentType: blob.type }));
+  return ruta;
+}
+function vestir(donde) {
+  if (!muneco) return;
+  for (const [ruta, clase] of [[muneco.fondo, "muneco"], [muneco.cabeza, "muneco cabeza"]]) {
+    const img = crear("img", { className: clase, alt: "", draggable: false });
+    donde.prepend(img);
+    enlaceFoto(ruta).then((url) => (img.src = url), () => img.remove());
+  }
+}
+// Medidas del muñeco en % de la imagen (3:4). Si cambias a uno con otra forma, ajústalas aquí
+const BARBILLA = 42, HOMBROS = 43.5;
+// "abajo" es dónde termina la prenda; su alto se calcula según dónde tenga los hombros
+const CAPAS = [
+  { capa: 1, si: /pantal|vaquer/, x: 50, y: 75.4, w: 31, h: 22.5 },
+  { capa: 2, si: /completo|conjunto|ropa de/, x: 50, w: 45, abajo: 86.5 },
+  { capa: 4, si: /sudader|jerse|arriba/, x: 50, w: 46, abajo: 70 },
+  { capa: 5, si: /chaquet|abrigo/, x: 50, w: 48, abajo: 72 },
+  { capa: 6, si: /gorr|sombrer/, x: 50, y: 13, w: 38, h: 14 },
+  { capa: 0, si: /calcet|media/, x: 87, y: 86, w: 18 },
+  { capa: 3, si: /./, x: 50, w: 43, abajo: 67.8 },
+];
+const tipoPrenda = (prenda) => CAPAS.find((t) => t.si.test(normalizar(categorias.find((c) => c.id === prenda.categoria_id)?.nombre) || "-"));
+function sitioEnMuneco(prenda) {
+  const { x, y, w, h, abajo } = tipoPrenda(prenda);
+  if (!abajo) return h ? { x, y, w, h } : { x, y, w };
+  const alto = (abajo - HOMBROS) / (1 - (hombros.get(prenda.foto) ?? 0.07));
+  return { x, y: abajo - alto / 2, w, h: alto };
+}
+// Mide a qué altura de la foto están los hombros (0 = arriba). Lo que queda más arriba,
+// como una capucha o una percha, irá detrás de la cabeza
+const hombros = new Map();
+async function medirHombros(ruta) {
+  if (hombros.has(ruta) || !esRecorte(ruta)) return;
+  const LADO_MINI = 100, img = await createImageBitmap(await leerFoto(ruta));
+  const ctx = crear("canvas", { width: LADO_MINI, height: LADO_MINI }).getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, LADO_MINI, LADO_MINI);
+  img.close();
+  const { data } = ctx.getImageData(0, 0, LADO_MINI, LADO_MINI);
+  const anchos = Array.from({ length: LADO_MINI }, (_, y) => {
+    let a = -1, b = -1;
+    for (let x = 0; x < LADO_MINI; x++) if (data[(y * LADO_MINI + x) * 4 + 3] > 128) { if (a < 0) a = x; b = x; }
+    return a < 0 ? 0 : b - a + 1;
+  });
+  const mitad = Math.max(...anchos) / 2;
+  hombros.set(ruta, limitar(anchos.findIndex((n) => n >= mitad) / LADO_MINI, 0, 0.4));
+}
+// Afina la colocación automática, salvo que ya hayas movido la prenda
+function afinar(z) {
+  const prenda = buscarPrenda(z.prenda);
+  z.auto = conMuneco;
+  if (conMuneco && tipoPrenda(prenda).abajo) medirHombros(prenda.foto).then(() => {
+    if (z.auto && conMuneco && piezas.includes(z)) colocar(z.el, Object.assign(z, sitioEnMuneco(prenda)));
+  }, console.warn);
+}
+const vaEncima = (prenda) => tipoPrenda(prenda).capa === 6;
+
+async function crearMuneco(archivo) {
+  const original = await createImageBitmap(await reducirFoto(archivo));
+  // Recorta al formato 3:4 del collage, centrado
+  const ancho = Math.min(original.width, original.height * 0.75), alto = ancho / 0.75;
+  const hacerLienzo = () => crear("canvas", { width: Math.min(900, Math.round(ancho)), height: Math.round(Math.min(900, Math.round(ancho)) / 0.75) });
+  const base = hacerLienzo(), b = base.getContext("2d");
+  b.drawImage(original, (original.width - ancho) / 2, (original.height - alto) / 2, ancho, alto, 0, 0, base.width, base.height);
+  original.close();
+  const { mini } = await separarFondo(base);
+  const cabeza = hacerLienzo(), c = cabeza.getContext("2d");
+  c.imageSmoothingQuality = "high";
+  c.drawImage(mini, 0, 0, cabeza.width, cabeza.height);
+  c.globalCompositeOperation = "source-in";
+  c.drawImage(base, 0, 0);
+  c.clearRect(0, cabeza.height * BARBILLA / 100, cabeza.width, cabeza.height);
+  const exportar = (lienzo, tipo) => new Promise((ok, mal) => lienzo.toBlob((x) => (x ? ok(x) : mal(new Error("no se ha podido preparar el muñeco."))), tipo, 0.88));
+  return { fondo: await exportar(base, "image/jpeg"), cabeza: await exportar(cabeza, "image/webp") };
+}
+$("#btn-muneco").addEventListener("click", () => $("#campo-muneco").click());
+$("#campo-muneco").addEventListener("change", async (e) => {
+  const archivo = e.target.files[0], enEditor = dlgLook.open;
+  e.target.value = "";
+  if (!archivo || guardando) return;
+  guardando = true;
+  const decir = (texto) => { $("#estado-muneco").textContent = enEditor ? "" : texto; $("#nota-look").textContent = enEditor ? texto : ""; };
+  const subidas = [], anterior = muneco;
+  $("#btn-muneco").disabled = $("#btn-vestir").disabled = true;
+  decir("Preparando tu muñeco… La primera vez tarda más.");
+  try {
+    const fotos = await crearMuneco(archivo);
+    for (const cual of ["fondo", "cabeza"]) subidas.push(await subirFoto(fotos[cual]));
+    await guardarMuneco({ fondo: subidas[0], cabeza: subidas[1] });
+    if (anterior) { borrarFoto(anterior.fondo); borrarFoto(anterior.cabeza); }
+    decir("Muñeco guardado.");
+    if (enEditor && dlgLook.open) ponerMuneco(true);
+    pintar();
+  } catch (err) {
+    subidas.forEach(borrarFoto);
+    decir(explicar(err));
+  } finally {
+    guardando = false;
+    $("#btn-muneco").disabled = $("#btn-vestir").disabled = false;
+    cerrarTrabajador();
+  }
+});
+
 // ---------- Looks: editor ----------
 // Cada pieza guarda su centro (x, y) y su ancho (w) en % del lienzo: así se ve igual en cualquier pantalla
 const dlgLook = $("#dlg-look"), formLook = $("#form-look"), lienzo = $("#lienzo");
 let lookAbierto = null, piezas = [], elegida = null, hayCambios = false;
+let conMuneco = false;
+// Pone o quita el muñeco y recoloca la ropa para que encaje
+function ponerMuneco(si, recolocar = true) {
+  conMuneco = si && Boolean(muneco);
+  $("#btn-vestir").setAttribute("aria-pressed", conMuneco);
+  for (const img of lienzo.querySelectorAll(".muneco")) img.remove();
+  if (conMuneco) vestir(lienzo);
+  if (!recolocar) return;
+  const actuales = piezas;
+  piezas = [];
+  for (const z of actuales) {
+    const prenda = buscarPrenda(z.prenda);
+    delete z.h;
+    Object.assign(z, sitioInicial(prenda));
+    colocar(z.el, z);
+    piezas.push(z);
+    afinar(z);
+  }
+  if (conMuneco) ordenarCapas();
+  hayCambios = true;
+  elegir(elegida);
+}
+// De dentro a fuera: pantalón, camiseta, sudadera, chaqueta
+function ordenarCapas() {
+  const capa = (z) => tipoPrenda(buscarPrenda(z.prenda)).capa;
+  piezas.sort((a, b) => capa(a) - capa(b));
+  for (const z of piezas) lienzo.append(z.el);
+}
+$("#btn-vestir").addEventListener("click", () => {
+  if (guardando) return;
+  if (muneco) ponerMuneco(!conMuneco); else $("#campo-muneco").click();
+});
 const limitar = (n, min, max) => Math.min(max, Math.max(min, n));
 
 function sitioInicial(prenda) {
+  if (conMuneco) return sitioEnMuneco(prenda);
   const c = normalizar(categorias.find((x) => x.id === prenda.categoria_id)?.nombre);
   let sitio = { x: 60, y: 28, w: 46 };                                              // partes de arriba
   if (/completo|conjunto|ropa de/.test(c)) sitio = { x: 50, y: 50, w: 60 };
@@ -581,7 +737,10 @@ function sitioInicial(prenda) {
   return sitio;
 }
 function mover(z, cambios) {
+  z.auto = false;
+  if (z.h && cambios.w && !cambios.h) cambios.h = (z.h * limitar(cambios.w, 12, 120)) / z.w;   // mantiene la proporción
   Object.assign(z, cambios);
+  if (z.h) z.h = limitar(z.h, 5, 120);
   z.x = limitar(z.x, 0, 100);
   z.y = limitar(z.y, 0, 100);
   z.w = limitar(z.w, 12, 120);
@@ -592,16 +751,20 @@ function elegir(z) {
   elegida = z;
   for (const p of piezas) p.el.classList.toggle("elegida", p === z);
   for (const b of $("#controles").children) b.disabled = !z;
-  $("#pista").hidden = piezas.length > 0;
+  $("#pista").hidden = piezas.length > 0 || conMuneco;
+  const prenda = z && buscarPrenda(z.prenda);
+  $("#nota-look").textContent = conMuneco && prenda?.foto && !esRecorte(prenda.foto) ? `Para que se vea puesta, quita el fondo a «${prenda.nombre}» en Prendas.`
+    : conMuneco && !piezas.length ? "Toca una prenda para ponérsela." : "";
   for (const b of document.querySelectorAll("#look-prendas button")) b.setAttribute("aria-pressed", piezas.some((p) => p.prenda === b.dataset.prenda));
 }
 function ponerPieza(prenda, sitio) {
   const z = { prenda: prenda.id, ...sitio };
   // La foto va en un hueco propio para no borrar el tirador al cargarla
   z.el = crear("div", { className: "pieza", tabIndex: 0 });
+  z.el.classList.toggle("encima", vaEncima(prenda));
   z.el.setAttribute("role", "button");
   z.el.setAttribute("aria-label", prenda.nombre + ". Flechas para mover, más y menos para el tamaño, Supr para quitar");
-  z.el.append(rellenarFoto(crear("span", { style: "display:block;width:100%" }), prenda), crear("span", { className: "tirador" }));
+  z.el.append(rellenarFoto(crear("span", { style: "display:block;width:100%;height:100%" }), prenda), crear("span", { className: "tirador" }));
   z.el.addEventListener("focus", () => elegir(z));
   piezas.push(z);
   colocar(z.el, z);
@@ -632,7 +795,7 @@ function empezarGesto(tirador) {
   if (!elegida || !a) return (gesto = null);
   const r = lienzo.getBoundingClientRect(), z = elegida;
   const centro = { x: r.left + (z.x / 100) * r.width, y: r.top + (z.y / 100) * r.height };
-  gesto = { z, r, a: { ...a }, x: z.x, y: z.y, w: z.w, centro, tirador, largo: b ? distancia(a, b) : distancia(a, centro) };
+  gesto = { z, r, a: { ...a }, x: z.x, y: z.y, w: z.w, h: z.h, centro, tirador, largo: b ? distancia(a, b) : distancia(a, centro) };
 }
 lienzo.addEventListener("pointerdown", (e) => {
   if (e.button || dedos.size >= 2) return;
@@ -646,6 +809,8 @@ lienzo.addEventListener("pointermove", (e) => {
   dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
   const [a, b] = dedos.values(), g = gesto;
   if (b) mover(g.z, { w: (g.w * distancia(a, b)) / g.largo });
+  else if (g.tirador && g.h) mover(g.z, {      // sobre el muñeco se puede estirar a lo ancho y a lo alto
+    w: Math.max(12, g.w + (2 * (a.x - g.a.x) / g.r.width) * 100), h: Math.max(5, g.h + (2 * (a.y - g.a.y) / g.r.height) * 100) });
   else if (g.tirador) mover(g.z, { w: (g.w * distancia(a, g.centro)) / g.largo });
   else mover(g.z, { x: g.x + ((a.x - g.a.x) / g.r.width) * 100, y: g.y + ((a.y - g.a.y) / g.r.height) * 100 });
 });
@@ -666,7 +831,15 @@ function pintarSelector() {
   $("#look-prendas").replaceChildren(...prendas.filter((p) => !cual || p.categoria_id === cual).map((p) => {
     const b = crear("button", { type: "button", title: p.nombre, onclick: () => {
       let z = piezas.find((x) => x.prenda === p.id);
-      if (!z) { z = ponerPieza(p, sitioInicial(p)); hayCambios = true; }
+      if (!z) {
+        // En el muñeco, una prenda sustituye a otra del mismo tipo: así se prueban rápido
+        const { capa } = tipoPrenda(p), igual = conMuneco && capa && piezas.find((x) => tipoPrenda(buscarPrenda(x.prenda)).capa === capa);
+        if (igual) { igual.el.remove(); piezas = piezas.filter((x) => x !== igual); }
+        z = ponerPieza(p, sitioInicial(p));
+        afinar(z);
+        if (conMuneco) ordenarCapas();
+        hayCambios = true;
+      }
       elegir(z);
     } }, rellenarFoto(crear("span", { className: "marco" }), p));
     b.dataset.prenda = p.id;
@@ -690,7 +863,8 @@ function abrirLook(look) {
   $("#btn-borrar-look").hidden = !look;
   $("#look-categoria").replaceChildren(new Option("Todas las prendas", ""), ...categorias.filter((c) => prendas.some((p) => p.categoria_id === c.id)).map((c) => new Option(c.nombre, c.id)));
   dlgLook.showModal();
-  for (const { prenda, x, y, w } of look?.piezas ?? []) if (buscarPrenda(prenda)) ponerPieza(buscarPrenda(prenda), { x, y, w });
+  ponerMuneco(look ? look.piezas.some((z) => z.muneco) : true, false);
+  for (const { prenda, x, y, w, h } of look?.piezas ?? []) if (buscarPrenda(prenda)) ponerPieza(buscarPrenda(prenda), h ? { x, y, w, h } : { x, y, w });
   pintarSelector();
   elegir(null);
   hayCambios = false;
@@ -711,7 +885,8 @@ formLook.addEventListener("submit", async (e) => {
     const redondear = (n) => Math.round(n * 100) / 100;
     const datos = {
       nombre: formLook.elements.nombre.value.trim() || `Look ${looks.length + 1}`,
-      piezas: piezas.map((z) => ({ prenda: z.prenda, x: redondear(z.x), y: redondear(z.y), w: redondear(z.w) })),
+      piezas: [...(conMuneco ? [{ muneco: true }] : []),
+        ...piezas.map((z) => ({ prenda: z.prenda, x: redondear(z.x), y: redondear(z.y), w: redondear(z.w), ...(z.h && { h: redondear(z.h) }) }))],
     };
     const tabla = sb.from("looks");
     const fila = await ocupado($("[type=submit]", formLook), "Guardando…", () =>
@@ -800,6 +975,7 @@ async function crearCopia(progreso = () => {}) {
   [categorias, prendas] = await Promise.all([leerCategorias(), leerPrendas(), leerLooks()]);
   if (errorLooks && !sinTablaLooks) throw new Error(errorLooks);
   const conFoto = prendas.filter((p) => p.foto), fotos = [];
+  if (muneco) conFoto.push({ nombre: "muñeco", foto: muneco.fondo }, { nombre: "muñeco", foto: muneco.cabeza });
   let siguiente = 0, hechas = 0, fallidas = 0;
   await Promise.all([1, 2, 3, 4].map(async () => {      // cuatro descargas a la vez
     while (siguiente < conFoto.length) {
@@ -809,7 +985,7 @@ async function crearCopia(progreso = () => {}) {
       progreso(++hechas, conFoto.length);
     }
   }));
-  const datos = { app: "aparmario", version: 1, fecha: new Date().toISOString(), categorias, prendas, looks };
+  const datos = { app: "aparmario", version: 1, fecha: new Date().toISOString(), categorias, prendas, looks, muneco };
   const zip = hacerZip([{ nombre: "datos.json", bytes: new TextEncoder().encode(JSON.stringify(datos, null, 2)) }, ...fotos]);
   return { zip, fallidas };
 }
@@ -826,6 +1002,12 @@ async function restaurarCopia({ datos, archivos }, progreso = () => {}) {
     }
     idCategoria.set(c.id, actual.id);
   }
+  const tipoFoto = (ruta) => ({ webp: "image/webp", png: "image/png" })[ruta.split(".").pop()] || "image/jpeg";
+  const delMuneco = !muneco && datos.muneco && [datos.muneco.fondo, datos.muneco.cabeza].map((ruta) => [ruta, archivos.get(nombreFoto(ruta))]);
+  if (delMuneco && delMuneco.every(([, bytes]) => bytes)) {
+    const [fondo, cabeza] = await Promise.all(delMuneco.map(([ruta, bytes]) => subirFoto(new Blob([bytes], { type: tipoFoto(ruta) }))));
+    await guardarMuneco({ fondo, cabeza });
+  }
   const nuevas = datos.prendas.filter((p) => !buscarPrenda(p.id));
   let sinFoto = 0;
   for (const [i, p] of nuevas.entries()) {
@@ -834,9 +1016,7 @@ async function restaurarCopia({ datos, archivos }, progreso = () => {}) {
     const foto = p.foto && archivos.get(nombreFoto(p.foto));
     if (p.foto && !foto) sinFoto++;
     if (foto) {
-      const ext = p.foto.match(/\.(webp|png)$/)?.[1] || "jpg", type = ext === "jpg" ? "image/jpeg" : "image/" + ext;
-      fila.foto = `${usuario.id}/${crypto.randomUUID()}.${ext}`;
-      await pedir(sb.storage.from("fotos").upload(fila.foto, new Blob([foto], { type }), { contentType: type }));
+      fila.foto = await subirFoto(new Blob([foto], { type: tipoFoto(p.foto) }));
     }
     try { prendas.push(await pedir(sb.from("prendas").insert(fila).select().single())); }
     catch (e) { borrarFoto(fila.foto); throw e; }
@@ -909,8 +1089,9 @@ $("#campo-copia").addEventListener("change", (e) => {
     const p = copia.datos.prendas.filter((x) => !buscarPrenda(x.id)).length;
     const l = copia.datos.looks.filter((x) => !looks.some((y) => y.id === x.id)).length;
     const c = copia.datos.categorias.filter((x) => !categorias.some((y) => y.id === x.id || y.nombre === x.nombre)).length;
-    if (!p && !l && !c) { estadoCopia.textContent = "No falta nada: ya tienes todo lo de esta copia."; return; }
-    if (!confirm(`Se añadirán ${contar(p, "prenda", "prendas")}, ${contar(l, "look", "looks")} y ${contar(c, "categoría", "categorías")}, incluido lo que hayas borrado después de hacer la copia. ¿Continuar?`)) return;
+    const m = !muneco && copia.datos.muneco;
+    if (!p && !l && !c && !m) { estadoCopia.textContent = "No falta nada: ya tienes todo lo de esta copia."; return; }
+    if (!confirm(`Se añadirán ${contar(p, "prenda", "prendas")}, ${contar(l, "look", "looks")} y ${contar(c, "categoría", "categorías")}${m ? ", además de tu muñeco" : ""}, incluido lo que hayas borrado después de hacer la copia. ¿Continuar?`)) return;
     try {
       const r = await restaurarCopia(copia, (n, total) => (estadoCopia.textContent = `Prenda ${n} de ${total}`));
       estadoCopia.textContent = `Restauradas ${contar(r.prendas, "prenda", "prendas")} y ${contar(r.looks, "look", "looks")}.`;

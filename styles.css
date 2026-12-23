@@ -178,3 +178,19 @@ dialog .error { margin-top: 12px; }
 #look-prendas .marco { border: 1px solid var(--linea); border-radius: 8px; font-size: .75rem; line-height: 1.2; overflow-wrap: anywhere; text-align: center; }
 #look-prendas [aria-pressed=true] .marco { border: 3px solid #2274d5; }
 @media (max-width: 620px) { #dlg-look { margin: 0; border-radius: 0; padding-bottom: max(14px, env(safe-area-inset-bottom)); } }
+
+/* Muñeco */
+.barra-muneco { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 20px; }
+.lienzo { isolation: isolate; }
+.lienzo > .muneco { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.lienzo > .pieza { z-index: 1; }
+.lienzo > .cabeza { z-index: 2; }
+.lienzo > .pieza.encima { z-index: 3; }
+.pieza.ajustada { display: block; aspect-ratio: auto; }
+.pieza.ajustada img { height: 100%; object-fit: fill; }
+.look-cab { gap: 8px; }
+.look-cab input { min-width: 0; }
+.look-cab .boton { flex: none; padding: 0 13px; }
+.look-cab .boton[aria-pressed=true] { background: var(--noche); border-color: var(--noche); color: #fff; }
+#nota-look { font-size: .9rem; text-align: center; color: var(--suave); }
+#nota-look:empty { display: none; }
