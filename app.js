@@ -82,6 +82,62 @@ async function reducirFoto(archivo) {
   return foto;
 }
 
+// Las fotos sin fondo se guardan en WebP o PNG; las normales, siempre en JPG
+const esRecorte = (ruta) => /\.(webp|png)$/.test(ruta || "");
+const extension = (blob) => ({ "image/webp": "webp", "image/png": "png" })[blob.type] || "jpg";
+
+let trabajador = null;
+function cerrarTrabajador() { trabajador?.terminate(); trabajador = null; }
+function pedirMascara(pixeles, lado) {
+  return new Promise((ok, mal) => {
+    trabajador ??= new Worker("fondo-worker.js");
+    const id = crypto.randomUUID(), actual = trabajador;
+    const fallo = (texto) => { console.error(texto); if (trabajador === actual) cerrarTrabajador(); mal(new Error("no se ha podido quitar el fondo en este dispositivo. Puedes guardar la foto tal cual.")); };
+    actual.onmessage = ({ data }) => { if (data.id === id) data.error ? fallo(data.error) : ok(data.mascara); };
+    actual.onerror = (e) => fallo(e.message);
+    actual.postMessage({ id, pixeles, lado });
+  });
+}
+async function quitarFondo(blob) {
+  const LADO = 320;                       // tamaño con el que trabaja el modelo
+  const img = await createImageBitmap(blob);
+  const mini = crear("canvas", { width: LADO, height: LADO }), m = mini.getContext("2d", { willReadFrequently: true });
+  m.drawImage(img, 0, 0, LADO, LADO);
+  const mascara = await pedirMascara(m.getImageData(0, 0, LADO, LADO).data, LADO);
+  let min = Infinity, max = -Infinity;
+  for (const v of mascara) { if (v < min) min = v; if (v > max) max = v; }
+  // Convierte la máscara en transparencia y busca los bordes de la prenda
+  const capa = m.createImageData(LADO, LADO);
+  let x0 = LADO, y0 = LADO, x1 = -1, y1 = -1, cubiertos = 0;
+  for (let p = 0; p < mascara.length; p++) {
+    const a = limitar(((mascara[p] - min) / (max - min || 1) - 0.25) / 0.5, 0, 1);
+    capa.data[p * 4 + 3] = a * 255;
+    if (a < 0.5) continue;
+    const x = p % LADO, y = (p - x) / LADO;
+    cubiertos++;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  if (max < 0.3 || cubiertos < mascara.length * 0.01) throw new Error("no se distingue la prenda. Prueba con una foto más clara o con un fondo de otro color.");
+  m.putImageData(capa, 0, 0);
+  x0 = Math.max(0, x0 - 3) / LADO; y0 = Math.max(0, y0 - 3) / LADO;
+  x1 = Math.min(LADO, x1 + 4) / LADO; y1 = Math.min(LADO, y1 + 4) / LADO;
+  const ancho = (x1 - x0) * img.width, alto = (y1 - y0) * img.height;
+  // WebP ocupa poco. Donde no se puede crear (algunos iPhone) se usa PNG más pequeño
+  for (const [tipo, lado, limite] of [["image/webp", 1100, Infinity], ["image/png", 800, 700], ["image/png", 600, Infinity]]) {
+    const k = Math.min(1, lado / Math.max(ancho, alto));
+    const lienzo = crear("canvas", { width: Math.max(1, Math.round(ancho * k)), height: Math.max(1, Math.round(alto * k)) });
+    const ctx = lienzo.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    const zona = [-x0 * img.width * k, -y0 * img.height * k, img.width * k, img.height * k];
+    ctx.drawImage(mini, ...zona);
+    ctx.globalCompositeOperation = "source-in";
+    ctx.drawImage(img, ...zona);
+    const foto = await new Promise((ok) => lienzo.toBlob(ok, tipo, 0.85));
+    if (foto?.type === tipo && foto.size <= limite * 1024) { img.close(); return foto; }
+  }
+  throw new Error("no se ha podido preparar la foto sin fondo.");
+}
+
 // Descarga cada foto una sola vez y la guarda en el navegador, para gastar menos datos
 const enlacesFotos = new Map();
 function enlaceFoto(ruta) {
@@ -246,6 +302,7 @@ function tarjeta(p) {
 function crearTarjeta(p) {
   const marco = crear("span", { className: "marco", textContent: p.foto ? "" : "Sin foto" });
   if (p.foto) marco.dataset.foto = p.foto;
+  marco.classList.toggle("recorte", esRecorte(p.foto));
   const boton = crear("button", { type: "button", className: "prenda", onclick: () => abrirPrenda(p) }, marco, crear("strong", { textContent: p.nombre }));
   const detalle = [p.color, p.ubicacion].filter(Boolean).join(", ");
   if (detalle) boton.append(crear("small", { textContent: detalle }));
@@ -257,7 +314,23 @@ const dlgPrenda = $("#dlg-prenda"), formPrenda = $("#form-prenda");
 const opciones = (lista, vacio) => [new Option(vacio, ""), ...lista.map((t) => new Option(t, t))];
 
 let urlPrevia = null;
-function ponerPrevia(url) {
+let fotoBase = null;      // foto con fondo: { blob, nueva }
+let recorte = null;       // la misma foto sin fondo, si se ha pedido
+let sinFondo = false;     // cuál de las dos se está viendo
+function pintarFondo(estado = "") {
+  $("#btn-fondo").hidden = !fotoBase;
+  $("#btn-fondo").textContent = sinFondo ? "Volver a la original" : "Quitar fondo";
+  $("#estado-fondo").textContent = estado;
+}
+function usarFoto(blob, esSinFondo) {
+  sinFondo = esSinFondo;
+  fotoNueva = esSinFondo || fotoBase.nueva ? blob : null;
+  if (urlPrevia) URL.revokeObjectURL(urlPrevia);
+  ponerPrevia((urlPrevia = URL.createObjectURL(blob)), esSinFondo);
+  pintarFondo();
+}
+function ponerPrevia(url, esSinFondo = false) {
+  $("#previa").classList.toggle("recorte", esSinFondo);
   $("#previa").hidden = !url;
   if (url) $("#previa").src = url; else $("#previa").removeAttribute("src");
   $("#texto-foto").textContent = url ? "Cambiar foto" : "Elegir o hacer una foto";
@@ -278,7 +351,15 @@ function abrirPrenda(p) {
   f.categoria_id.value = p?.categoria_id ?? filtro ?? "";
   for (const campo of ["nombre", "color", "temporada", "ubicacion", "notas"]) f[campo].value = p?.[campo] ?? "";
   ponerPrevia(null);
-  if (p?.foto) enlaceFoto(p.foto).then((url) => { if (turno === procesoFoto) ponerPrevia(url); }, () => {});
+  fotoBase = recorte = null;
+  sinFondo = false;
+  pintarFondo();
+  if (p?.foto) Promise.all([enlaceFoto(p.foto), leerFoto(p.foto)]).then(([url, blob]) => {
+    if (turno !== procesoFoto) return;
+    ponerPrevia(url, esRecorte(p.foto));
+    if (!esRecorte(p.foto)) fotoBase = { blob, nueva: false };
+    pintarFondo();
+  }, () => {});
   dlgPrenda.showModal();
 }
 
@@ -293,15 +374,39 @@ $("#campo-foto").addEventListener("change", async (e) => {
   try {
     const foto = await reducirFoto(archivo);
     if (turno !== procesoFoto) return;
-    fotoNueva = foto;
-    if (urlPrevia) URL.revokeObjectURL(urlPrevia);
-    ponerPrevia((urlPrevia = URL.createObjectURL(foto)));
+    fotoBase = { blob: foto, nueva: true };
+    recorte = null;
+    usarFoto(foto, false);
   } catch (err) {
     if (turno !== procesoFoto) return;
     error.textContent = explicar(err);
     $("#texto-foto").textContent = $("#previa").hidden ? "Elegir o hacer una foto" : "Cambiar foto";
   } finally {
     if (turno === procesoFoto) guardar.disabled = false;
+  }
+});
+
+$("#btn-fondo").addEventListener("click", async () => {
+  if (guardando || !fotoBase) return;
+  const error = $(".error", formPrenda), guardar = $("[type=submit]", formPrenda), boton = $("#btn-fondo");
+  error.textContent = "";
+  if (sinFondo) return usarFoto(fotoBase.blob, false);
+  if (recorte) return usarFoto(recorte, true);
+  const turno = ++procesoFoto;
+  guardar.disabled = boton.disabled = true;
+  pintarFondo("Quitando el fondo… La primera vez tarda más.");
+  try {
+    const foto = await quitarFondo(fotoBase.blob);
+    if (turno !== procesoFoto) return;
+    recorte = foto;
+    usarFoto(foto, true);
+  } catch (err) {
+    if (turno !== procesoFoto) return;
+    pintarFondo();
+    error.textContent = explicar(err);
+  } finally {
+    if (turno === procesoFoto) guardar.disabled = false;
+    boton.disabled = false;
   }
 });
 
@@ -319,8 +424,8 @@ formPrenda.addEventListener("submit", async (e) => {
       if (!datos.nombre) throw new Error("ponle un nombre a la prenda.");
       for (const campo of ["color", "temporada", "ubicacion", "notas"]) datos[campo] = f[campo].value.trim() || null;
       if (fotoNueva) {
-        const ruta = `${usuario.id}/${crypto.randomUUID()}.jpg`;
-        await pedir(sb.storage.from("fotos").upload(ruta, fotoNueva, { contentType: "image/jpeg" }));
+        const ruta = `${usuario.id}/${crypto.randomUUID()}.${extension(fotoNueva)}`;
+        await pedir(sb.storage.from("fotos").upload(ruta, fotoNueva, { contentType: fotoNueva.type }));
         datos.foto = subida = ruta;
       }
       const tabla = sb.from("prendas");
@@ -357,7 +462,7 @@ $("#btn-borrar").addEventListener("click", async () => {
 });
 // No cerrar a mitad de un guardado; al cerrar, descartar la foto pendiente
 dlgPrenda.addEventListener("cancel", (e) => { if (guardando && e.target === dlgPrenda) e.preventDefault(); });
-dlgPrenda.addEventListener("close", () => { procesoFoto++; fotoNueva = null; $("[type=submit]", formPrenda).disabled = false; });
+dlgPrenda.addEventListener("close", () => { procesoFoto++; cerrarTrabajador(); $("#btn-fondo").disabled = false; fotoNueva = null; $("[type=submit]", formPrenda).disabled = false; });
 
 // ---------- Categorías ----------
 const dlgCategorias = $("#dlg-categorias"), formCategoria = $("#form-categoria");
@@ -433,6 +538,7 @@ function colocar(el, z) {
   el.style.width = z.w + "%";
 }
 function rellenarFoto(el, prenda) {
+  el.classList.toggle("recorte", esRecorte(prenda.foto));
   if (prenda.foto) { el.dataset.foto = prenda.foto; observador.observe(el); } else el.textContent = prenda.nombre;
   return el;
 }
@@ -728,8 +834,9 @@ async function restaurarCopia({ datos, archivos }, progreso = () => {}) {
     const foto = p.foto && archivos.get(nombreFoto(p.foto));
     if (p.foto && !foto) sinFoto++;
     if (foto) {
-      fila.foto = `${usuario.id}/${crypto.randomUUID()}.jpg`;
-      await pedir(sb.storage.from("fotos").upload(fila.foto, new Blob([foto], { type: "image/jpeg" }), { contentType: "image/jpeg" }));
+      const ext = p.foto.match(/\.(webp|png)$/)?.[1] || "jpg", type = ext === "jpg" ? "image/jpeg" : "image/" + ext;
+      fila.foto = `${usuario.id}/${crypto.randomUUID()}.${ext}`;
+      await pedir(sb.storage.from("fotos").upload(fila.foto, new Blob([foto], { type }), { contentType: type }));
     }
     try { prendas.push(await pedir(sb.from("prendas").insert(fila).select().single())); }
     catch (e) { borrarFoto(fila.foto); throw e; }

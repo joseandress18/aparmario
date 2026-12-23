@@ -12,10 +12,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Figtree:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=6">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="config.js"></script>
-  <script defer src="app.js?v=5"></script>
+  <script defer src="app.js?v=6"></script>
 </head>
 <body>
   <p id="cargando" class="aviso-central" role="status">Abriendo el armario…</p>
@@ -83,11 +83,15 @@
         <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
       </div>
       <div class="dlg-cuerpo">
+        <div class="columna-foto">
         <label class="foto">
           <img id="previa" alt="Foto de la prenda" hidden>
           <span id="texto-foto">Elegir o hacer una foto</span>
           <input id="campo-foto" type="file" accept="image/*">
         </label>
+        <button class="boton" id="btn-fondo" type="button" hidden>Quitar fondo</button>
+        <p id="estado-fondo" role="status"></p>
+        </div>
         <div class="campos">
           <label>Nombre <input name="nombre" maxlength="80" required placeholder="Vaqueros rectos azules"></label>
           <label>Categoría <select name="categoria_id" required></select></label>

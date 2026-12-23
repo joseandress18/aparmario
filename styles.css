@@ -74,6 +74,10 @@ textarea { resize: vertical; }
 .prenda::before { content: ""; position: absolute; top: 0; left: 50%; width: 76px; height: 46px; translate: -50%; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 76 46' fill='none' stroke='%2317324d' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M32 9a6 6 0 1 1 8.500 5.500C38.600 15.400 38 17 38 19v4L5 43h66L38 23'/%3E%3C/svg%3E") center/contain no-repeat; }
 .marco { position: relative; display: grid; place-items: center; aspect-ratio: 3/4; overflow: hidden; border-radius: 12px; background: var(--papel); color: var(--suave); font-size: .875rem; }
 .marco img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Prendas sin fondo: se ven enteras */
+.marco.recorte img, .foto img.recorte { object-fit: contain; padding: 6%; }
+.foto:has(img.recorte:not([hidden])) { background: #fff; }
+.pieza.recorte, .pieza:has(> .recorte) { background: none; }
 .prenda strong { display: block; margin-top: 8px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .prenda small { color: var(--suave); font-size: .875rem; overflow-wrap: anywhere; }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
@@ -94,6 +98,9 @@ dialog::backdrop { background: #0c1d2eb3; }
 .dlg-cuerpo { display: grid; grid-template-columns: 240px 1fr; gap: 22px; }
 .campos { display: grid; gap: 13px; align-content: start; min-width: 0; }
 .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.columna-foto { display: grid; gap: 8px; align-content: start; }
+#estado-fondo { color: var(--suave); font-size: .9rem; text-align: center; }
+#estado-fondo:empty { display: none; }
 .foto { position: relative; place-items: center; align-self: start; aspect-ratio: 3/4; overflow: hidden; border: 2px dashed var(--linea); border-radius: 12px; background: var(--fondo); text-align: center; cursor: pointer; }
 .foto:hover, .foto:focus-within { border-color: var(--noche); }
 .foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -116,7 +123,8 @@ dialog .error { margin-top: 12px; }
   .filtros label:last-child { grid-column: 1 / -1; }
   dialog { padding: 18px; }
   .dlg-cuerpo { grid-template-columns: 1fr; gap: 16px; }
-  .foto { width: 150px; justify-self: center; }
+  .columna-foto { justify-items: center; }
+  .foto { width: 150px; }
 }
 
 /* Secciones */
