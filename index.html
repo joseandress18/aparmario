@@ -12,10 +12,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Figtree:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="config.js"></script>
-  <script defer src="app.js?v=4"></script>
+  <script defer src="app.js?v=5"></script>
 </head>
 <body>
   <p id="cargando" class="aviso-central" role="status">Abriendo el armario…</p>
@@ -53,6 +53,7 @@
     <nav class="pestanas" aria-label="Secciones">
       <button type="button" data-seccion="prendas" aria-current="page">Prendas</button>
       <button type="button" data-seccion="looks">Looks</button>
+      <button type="button" id="btn-copia">Copia de seguridad</button>
     </nav>
     <div class="herramientas">
       <div class="buscador" role="search">
@@ -134,6 +135,28 @@
         <button class="boton principal" type="submit">Guardar look</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="dlg-copia" aria-labelledby="titulo-copia">
+    <div class="dlg-cab">
+      <h2 id="titulo-copia">Copia de seguridad</h2>
+      <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+    </div>
+    <section>
+      <h3>Guardar una copia</h3>
+      <p>Descarga un archivo ZIP con tus prendas, fotos, categorías y looks. Guárdalo en un sitio privado.</p>
+      <p id="ultima-copia"></p>
+      <button class="boton principal" id="btn-preparar" type="button">Preparar copia</button>
+      <button class="boton principal" id="btn-guardar-copia" type="button" hidden>Guardar archivo</button>
+    </section>
+    <section>
+      <h3>Restaurar una copia</h3>
+      <p>Añade lo que falte en tu armario. Lo que ya tienes no se cambia ni se borra.</p>
+      <button class="boton" id="btn-restaurar" type="button">Elegir archivo ZIP</button>
+      <input id="campo-copia" type="file" accept=".zip,application/zip" hidden>
+    </section>
+    <p id="estado-copia" role="status"></p>
+    <p class="error" role="alert"></p>
   </dialog>
 
   <dialog id="dlg-categorias" aria-labelledby="titulo-categorias">

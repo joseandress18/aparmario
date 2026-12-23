@@ -86,19 +86,20 @@ async function reducirFoto(archivo) {
 const enlacesFotos = new Map();
 function enlaceFoto(ruta) {
   if (!enlacesFotos.has(ruta)) {
-    const promesa = (async () => {
-      const cache = await window.caches?.open("aparmario-fotos").catch(() => null);
-      const clave = "/_fotos/" + ruta;
-      const guardada = await cache?.match(clave);
-      if (guardada) return URL.createObjectURL(await guardada.blob());
-      const blob = await pedir(sb.storage.from("fotos").download(ruta));
-      await cache?.put(clave, new Response(blob)).catch(() => {});
-      return URL.createObjectURL(blob);
-    })();
+    const promesa = leerFoto(ruta).then((blob) => URL.createObjectURL(blob));
     promesa.catch(() => enlacesFotos.delete(ruta));
     enlacesFotos.set(ruta, promesa);
   }
   return enlacesFotos.get(ruta);
+}
+async function leerFoto(ruta) {
+  const cache = await window.caches?.open("aparmario-fotos").catch(() => null);
+  const clave = "/_fotos/" + ruta;
+  const guardada = await cache?.match(clave);
+  if (guardada) return guardada.blob();
+  const blob = await pedir(sb.storage.from("fotos").download(ruta));
+  await cache?.put(clave, new Response(blob)).catch(() => {});
+  return blob;
 }
 async function borrarFoto(ruta) {
   if (!ruta) return;
@@ -396,7 +397,7 @@ formCategoria.addEventListener("submit", (e) => {
 });
 
 // ---------- Looks: lista ----------
-let looks = [], errorLooks = "", seccion = "prendas";
+let looks = [], errorLooks = "", sinTablaLooks = false, seccion = "prendas";
 const buscarPrenda = (id) => prendas.find((p) => p.id === id);
 const usosEnLooks = (id) => looks.filter((l) => l.piezas.some((z) => z.prenda === id)).length;
 
@@ -405,9 +406,11 @@ async function leerLooks() {
   try {
     looks = await pedir(sb.from("looks").select("*").order("creado", { ascending: false }));
     errorLooks = "";
+    sinTablaLooks = false;
   } catch (e) {
     looks = [];
-    errorLooks = e?.code === "PGRST205" || e?.code === "42P01"
+    sinTablaLooks = e?.code === "PGRST205" || e?.code === "42P01";
+    errorLooks = sinTablaLooks
       ? "Falta un paso en Supabase: ejecuta el archivo supabase/02_looks.sql en el SQL Editor y recarga la página." : explicar(e);
   }
 }
@@ -626,6 +629,187 @@ $("#btn-borrar-look").addEventListener("click", async () => {
     avisar("Look borrado");
   } catch (err) { $(".error", formLook).textContent = explicar(err); }
   finally { guardando = false; }
+});
+
+// ---------- Copia de seguridad ----------
+// Un ZIP sencillo, sin comprimir (las fotos JPEG ya vienen comprimidas)
+const TABLA_CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let i = 0; i < 8; i++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; });
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (const b of bytes) c = TABLA_CRC[(c ^ b) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function hacerZip(archivos) {
+  const ahora = new Date(), partes = [], indice = [];
+  const hora = (ahora.getHours() << 11) | (ahora.getMinutes() << 5) | (ahora.getSeconds() >> 1);
+  const dia = ((ahora.getFullYear() - 1980) << 9) | ((ahora.getMonth() + 1) << 5) | ahora.getDate();
+  let posicion = 0, largoIndice = 0;
+  for (const { nombre, bytes } of archivos) {
+    const n = new TextEncoder().encode(nombre), crc = crc32(bytes);
+    const cab = new DataView(new ArrayBuffer(30)), fin = new DataView(new ArrayBuffer(46));
+    cab.setUint32(0, 0x04034b50, true);
+    fin.setUint32(0, 0x02014b50, true);
+    fin.setUint16(4, 20, true);
+    for (const [v, d] of [[cab, 4], [fin, 6]]) {      // campos comunes a las dos cabeceras
+      v.setUint16(d, 20, true); v.setUint16(d + 2, 0x0800, true); v.setUint16(d + 6, hora, true); v.setUint16(d + 8, dia, true);
+      v.setUint32(d + 10, crc, true); v.setUint32(d + 14, bytes.length, true); v.setUint32(d + 18, bytes.length, true); v.setUint16(d + 22, n.length, true);
+    }
+    fin.setUint32(42, posicion, true);
+    partes.push(cab.buffer, n, bytes);
+    indice.push(fin.buffer, n);
+    posicion += 30 + n.length + bytes.length;
+    largoIndice += 46 + n.length;
+  }
+  const cierre = new DataView(new ArrayBuffer(22));
+  cierre.setUint32(0, 0x06054b50, true);
+  cierre.setUint16(8, archivos.length, true); cierre.setUint16(10, archivos.length, true);
+  cierre.setUint32(12, largoIndice, true); cierre.setUint32(16, posicion, true);
+  return new Blob([...partes, ...indice, cierre.buffer], { type: "application/zip" });
+}
+async function leerZip(archivo) {
+  const malo = () => new Error("este archivo no es una copia de Aparmario o está dañado. Usa el ZIP original, sin descomprimir ni volver a comprimir.");
+  try {
+    const bytes = new Uint8Array(await archivo.arrayBuffer()), v = new DataView(bytes.buffer), archivos = new Map();
+    let f = bytes.length - 22;
+    while (f >= 0 && v.getUint32(f, true) !== 0x06054b50) f--;
+    let p = v.getUint32(f + 16, true);
+    for (let quedan = v.getUint16(f + 10, true); quedan > 0; quedan--) {
+      if (v.getUint32(p, true) !== 0x02014b50 || v.getUint16(p + 10, true) !== 0) throw malo();
+      const largo = v.getUint32(p + 24, true), n = v.getUint16(p + 28, true), inicio = v.getUint32(p + 42, true);
+      const datos = inicio + 30 + v.getUint16(inicio + 26, true) + v.getUint16(inicio + 28, true);
+      const contenido = bytes.subarray(datos, datos + largo);
+      if (contenido.length !== largo || crc32(contenido) !== v.getUint32(p + 16, true)) throw malo();
+      archivos.set(new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + n)), contenido);
+      p += 46 + n + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    }
+    const datos = JSON.parse(new TextDecoder().decode(archivos.get("datos.json")));
+    if (datos.app !== "aparmario" || ![datos.categorias, datos.prendas, datos.looks].every(Array.isArray)) throw malo();
+    return { datos, archivos };
+  } catch (e) { console.error(e); throw malo(); }
+}
+const nombreFoto = (ruta) => "fotos/" + ruta.split("/").pop();
+
+async function crearCopia(progreso = () => {}) {
+  // Lee todo de nuevo, por si has cambiado algo desde otro dispositivo
+  [categorias, prendas] = await Promise.all([leerCategorias(), leerPrendas(), leerLooks()]);
+  if (errorLooks && !sinTablaLooks) throw new Error(errorLooks);
+  const conFoto = prendas.filter((p) => p.foto), fotos = [];
+  let siguiente = 0, hechas = 0, fallidas = 0;
+  await Promise.all([1, 2, 3, 4].map(async () => {      // cuatro descargas a la vez
+    while (siguiente < conFoto.length) {
+      const p = conFoto[siguiente++];
+      try { fotos.push({ nombre: nombreFoto(p.foto), bytes: new Uint8Array(await (await leerFoto(p.foto)).arrayBuffer()) }); }
+      catch (e) { console.warn("Foto no descargada", p.nombre, e); fallidas++; }
+      progreso(++hechas, conFoto.length);
+    }
+  }));
+  const datos = { app: "aparmario", version: 1, fecha: new Date().toISOString(), categorias, prendas, looks };
+  const zip = hacerZip([{ nombre: "datos.json", bytes: new TextEncoder().encode(JSON.stringify(datos, null, 2)) }, ...fotos]);
+  return { zip, fallidas };
+}
+
+async function restaurarCopia({ datos, archivos }, progreso = () => {}) {
+  const elegir = (fila, campos) => Object.fromEntries(campos.filter((c) => fila[c] != null).map((c) => [c, fila[c]]));
+  // Si ya hay una categoría con el mismo nombre, se usa esa
+  const idCategoria = new Map();
+  for (const c of datos.categorias) {
+    let actual = categorias.find((x) => x.id === c.id) || categorias.find((x) => x.nombre === c.nombre);
+    if (!actual) {
+      actual = await pedir(sb.from("categorias").insert(elegir(c, ["id", "nombre", "orden", "creada"])).select().single());
+      categorias.push(actual);
+    }
+    idCategoria.set(c.id, actual.id);
+  }
+  const nuevas = datos.prendas.filter((p) => !buscarPrenda(p.id));
+  let sinFoto = 0;
+  for (const [i, p] of nuevas.entries()) {
+    progreso(i + 1, nuevas.length);
+    const fila = { ...elegir(p, ["id", "nombre", "color", "temporada", "ubicacion", "notas", "creada"]), categoria_id: idCategoria.get(p.categoria_id) };
+    const foto = p.foto && archivos.get(nombreFoto(p.foto));
+    if (p.foto && !foto) sinFoto++;
+    if (foto) {
+      fila.foto = `${usuario.id}/${crypto.randomUUID()}.jpg`;
+      await pedir(sb.storage.from("fotos").upload(fila.foto, new Blob([foto], { type: "image/jpeg" }), { contentType: "image/jpeg" }));
+    }
+    try { prendas.push(await pedir(sb.from("prendas").insert(fila).select().single())); }
+    catch (e) { borrarFoto(fila.foto); throw e; }
+  }
+  const looksNuevos = datos.looks.filter((l) => !looks.some((x) => x.id === l.id));
+  if (looksNuevos.length) looks.push(...await pedir(sb.from("looks").insert(looksNuevos.map((l) => elegir(l, ["id", "nombre", "piezas", "creado"]))).select()));
+  prendas.sort((a, b) => Date.parse(b.creada) - Date.parse(a.creada));
+  looks.sort((a, b) => Date.parse(b.creado) - Date.parse(a.creado));
+  return { prendas: nuevas.length, looks: looksNuevos.length, sinFoto };
+}
+
+const dlgCopia = $("#dlg-copia"), estadoCopia = $("#estado-copia");
+const contar = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+let copiaLista = null;
+function pintarUltimaCopia() {
+  const fecha = localStorage.getItem("aparmario-ultima-copia");
+  $("#ultima-copia").textContent = fecha ? "Última copia desde este dispositivo: " + new Date(fecha).toLocaleDateString("es", { dateStyle: "long" }) + "." : "";
+}
+function ponerCopia(archivo) {
+  copiaLista = archivo;
+  $("#btn-guardar-copia").hidden = !archivo;
+  $("#btn-preparar").hidden = Boolean(archivo);
+}
+// Bloquea la ventana mientras trabaja y muestra los errores dentro de ella
+async function tareaCopia(boton, texto, tarea) {
+  if (guardando) return;
+  guardando = true;
+  $(".error", dlgCopia).textContent = estadoCopia.textContent = "";
+  try { await ocupado(boton, texto, tarea); }
+  catch (e) { estadoCopia.textContent = ""; $(".error", dlgCopia).textContent = explicar(e); }
+  finally { guardando = false; }
+}
+$("#btn-copia").addEventListener("click", () => {
+  ponerCopia(null);
+  $(".error", dlgCopia).textContent = estadoCopia.textContent = "";
+  pintarUltimaCopia();
+  dlgCopia.showModal();
+});
+dlgCopia.addEventListener("cancel", (e) => { if (guardando && e.target === dlgCopia) e.preventDefault(); });
+$("#btn-preparar").addEventListener("click", (e) => tareaCopia(e.currentTarget, "Preparando…", async () => {
+  const { zip, fallidas } = await crearCopia((n, total) => (estadoCopia.textContent = `Foto ${n} de ${total}`));
+  const f = new Date(), dos = (n) => String(n).padStart(2, "0");
+  ponerCopia(new File([zip], `aparmario-${f.getFullYear()}-${dos(f.getMonth() + 1)}-${dos(f.getDate())}.zip`, { type: "application/zip" }));
+  estadoCopia.textContent = `Copia lista: ${contar(prendas.length, "prenda", "prendas")}, ${contar(looks.length, "look", "looks")} (${(zip.size / 1048576).toLocaleString("es", { maximumFractionDigits: 1 })} MB).`;
+  if (fallidas) $(".error", dlgCopia).textContent = `Atención: ${contar(fallidas, "foto no se ha podido incluir", "fotos no se han podido incluir")}. Revisa la conexión y vuelve a prepararla.`;
+  pintar();
+}));
+$("#btn-guardar-copia").addEventListener("click", async () => {
+  // En iPhone se guarda desde el menú Compartir; en el resto, como una descarga normal
+  if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [copiaLista] })) {
+    try { await navigator.share({ files: [copiaLista] }); }
+    catch (e) { if (e.name !== "AbortError") $(".error", dlgCopia).textContent = explicar(e); return; }
+  } else {
+    const url = URL.createObjectURL(copiaLista);
+    crear("a", { href: url, download: copiaLista.name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  localStorage.setItem("aparmario-ultima-copia", new Date().toISOString());
+  pintarUltimaCopia();
+});
+$("#btn-restaurar").addEventListener("click", () => $("#campo-copia").click());
+$("#campo-copia").addEventListener("change", (e) => {
+  const archivo = e.target.files[0];
+  e.target.value = "";
+  if (!archivo) return;
+  tareaCopia($("#btn-restaurar"), "Restaurando…", async () => {
+    const copia = await leerZip(archivo);
+    [categorias, prendas] = await Promise.all([leerCategorias(), leerPrendas(), leerLooks()]);
+    if (errorLooks && (copia.datos.looks.length || !sinTablaLooks)) throw new Error(errorLooks);
+    const p = copia.datos.prendas.filter((x) => !buscarPrenda(x.id)).length;
+    const l = copia.datos.looks.filter((x) => !looks.some((y) => y.id === x.id)).length;
+    const c = copia.datos.categorias.filter((x) => !categorias.some((y) => y.id === x.id || y.nombre === x.nombre)).length;
+    if (!p && !l && !c) { estadoCopia.textContent = "No falta nada: ya tienes todo lo de esta copia."; return; }
+    if (!confirm(`Se añadirán ${contar(p, "prenda", "prendas")}, ${contar(l, "look", "looks")} y ${contar(c, "categoría", "categorías")}, incluido lo que hayas borrado después de hacer la copia. ¿Continuar?`)) return;
+    try {
+      const r = await restaurarCopia(copia, (n, total) => (estadoCopia.textContent = `Prenda ${n} de ${total}`));
+      estadoCopia.textContent = `Restauradas ${contar(r.prendas, "prenda", "prendas")} y ${contar(r.looks, "look", "looks")}.`;
+      if (r.sinFoto) $(".error", dlgCopia).textContent = `${contar(r.sinFoto, "prenda no tenía", "prendas no tenían")} su foto dentro de la copia.`;
+    } finally { pintar(); }
+  });
 });
 
 // ---------- Botones generales y arranque ----------

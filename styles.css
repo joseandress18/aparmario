@@ -124,6 +124,16 @@ dialog .error { margin-top: 12px; }
 .pestanas button { min-height: 44px; padding: 0 2px; border: 0; border-bottom: 4px solid transparent; background: none; font: 700 1.05rem var(--titulos); cursor: pointer; }
 .pestanas button[aria-current] { border-color: var(--etiqueta); color: #fff; }
 .pestanas :focus-visible { outline-color: #fff; outline-offset: -4px; }
+.pestanas #btn-copia { margin-left: auto; font: 500 .9rem var(--texto); }
+.pestanas #btn-copia:hover { color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+
+/* Copia de seguridad */
+#dlg-copia { width: min(480px, calc(100vw - 24px)); }
+#dlg-copia section { display: grid; justify-items: start; gap: 8px; }
+#dlg-copia section + section { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--linea); }
+#dlg-copia section p { color: var(--suave); }
+#dlg-copia p:empty { display: none; }
+#estado-copia { margin-top: 16px; font-weight: 600; }
 
 /* Looks */
 #looks { max-width: 1280px; margin: auto; padding: 22px 20px 110px; }
