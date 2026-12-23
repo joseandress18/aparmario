@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#17324d">
+  <title>Aparmario</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2317324d'/%3E%3Cpath d='M13 10a3 3 0 1 1 4 2.8c-.7.3-1 .7-1 1.5L26 21c1 .8.6 2-.6 2H6.600c-1.200 0-1.600-1.200-.6-2l10-6.700' fill='none' stroke='%23ffc93c' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="apple-touch-icon" href="icono-180.png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Figtree:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="vendor/supabase.js"></script>
+  <script defer src="config.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <p id="cargando" class="aviso-central" role="status">Abriendo el armario…</p>
+
+  <section id="vista-config" class="aviso-central" hidden>
+    <h1>Falta conectar Supabase</h1>
+    <p>Añade la URL y la clave pública en el archivo <code>config.js</code> y recarga la página.</p>
+  </section>
+
+  <section id="vista-error" class="aviso-central" hidden>
+    <h1>No se ha podido abrir el armario</h1>
+    <p id="texto-error"></p>
+    <button class="boton" id="btn-reintentar" type="button">Reintentar</button>
+  </section>
+
+  <main id="vista-login" class="login" hidden>
+    <form id="form-login">
+      <h1 class="marca">Aparmario</h1>
+      <p>Tu armario, a mano.</p>
+      <label>Correo <input name="correo" type="email" autocomplete="username" required></label>
+      <label>Contraseña <input name="clave" type="password" autocomplete="current-password" required></label>
+      <p class="error" role="alert"></p>
+      <button class="boton principal" type="submit">Entrar</button>
+    </form>
+  </main>
+
+  <div id="vista-armario" hidden>
+    <header class="cabecera">
+      <h1 class="marca">Aparmario</h1>
+      <div class="acciones">
+        <button class="boton claro" id="btn-categorias" type="button">Categorías</button>
+        <button class="boton claro" id="btn-salir" type="button">Salir</button>
+      </div>
+    </header>
+    <nav id="chips" class="chips" aria-label="Categorías"></nav>
+    <main id="armario"></main>
+    <button class="boton principal flotante" id="btn-nueva" type="button">Añadir prenda</button>
+  </div>
+
+  <dialog id="dlg-prenda" aria-labelledby="titulo-prenda">
+    <form id="form-prenda">
+      <div class="dlg-cab">
+        <h2 id="titulo-prenda">Añadir prenda</h2>
+        <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+      </div>
+      <div class="dlg-cuerpo">
+        <label class="foto">
+          <img id="previa" alt="Foto de la prenda" hidden>
+          <span id="texto-foto">Elegir o hacer una foto</span>
+          <input id="campo-foto" type="file" accept="image/*">
+        </label>
+        <div class="campos">
+          <label>Nombre <input name="nombre" maxlength="80" required placeholder="Vaqueros rectos azules"></label>
+          <label>Categoría <select name="categoria_id" required></select></label>
+          <div class="dos">
+            <label>Color <select name="color"></select></label>
+            <label>Temporada <select name="temporada"></select></label>
+          </div>
+          <label>Dónde está <input name="ubicacion" maxlength="80" list="ubicaciones" placeholder="Cajón 2, percha, maleta…"></label>
+          <datalist id="ubicaciones"></datalist>
+          <label>Notas <textarea name="notas" rows="2" maxlength="500"></textarea></label>
+        </div>
+      </div>
+      <p class="error" role="alert"></p>
+      <div class="dlg-pie">
+        <button class="boton peligro" id="btn-borrar" type="button">Borrar</button>
+        <button class="boton principal" type="submit">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-categorias" aria-labelledby="titulo-categorias">
+    <div class="dlg-cab">
+      <h2 id="titulo-categorias">Categorías</h2>
+      <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+    </div>
+    <form id="form-categoria" class="fila">
+      <input name="nombre" maxlength="60" required aria-label="Nombre de la categoría nueva" placeholder="Nueva categoría">
+      <button class="boton principal" type="submit">Añadir</button>
+    </form>
+    <p class="error" role="alert"></p>
+    <ul id="lista-categorias"></ul>
+  </dialog>
+
+  <div id="aviso" role="status" aria-live="polite"></div>
+</body>
+</html>

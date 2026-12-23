@@ -1,0 +1,109 @@
+:root {
+  --noche: #17324d;
+  --fondo: #e6edf2;
+  --papel: #fbfdfe;
+  --linea: #bccbd6;
+  --suave: #506578;
+  --etiqueta: #ffc93c;
+  --rojo: #b3261e;
+  --titulos: "Bricolage Grotesque", system-ui, sans-serif;
+  --texto: "Figtree", system-ui, sans-serif;
+  color-scheme: light;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--fondo); color: var(--noche); font: 400 1rem/1.5 var(--texto); }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { font-family: var(--titulos); line-height: 1.15; text-wrap: balance; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid #2274d5; outline-offset: 2px; }
+
+/* Botones y campos */
+.boton { min-height: 44px; padding: 0 18px; border: 1px solid var(--linea); border-radius: 10px; background: var(--papel); font-weight: 600; cursor: pointer; }
+.boton:hover { border-color: var(--noche); }
+.boton:disabled { opacity: .6; cursor: wait; }
+.boton.principal { background: var(--etiqueta); border-color: var(--etiqueta); }
+.boton.principal:hover { background: #ffba0a; }
+.boton.peligro { color: var(--rojo); }
+.boton.claro { background: transparent; color: #fff; border-color: #ffffff59; }
+.boton.claro:hover { border-color: #fff; }
+label { display: grid; gap: 4px; font-weight: 600; font-size: .9rem; }
+input, select, textarea { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--linea); border-radius: 10px; background: #fff; font-size: 1rem; font-weight: 400; }
+textarea { resize: vertical; }
+::placeholder { color: #6d7f8e; }
+.error { color: var(--rojo); font-weight: 500; }
+.error:empty { display: none; }
+
+/* Entrada y avisos */
+.aviso-central { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
+.login { min-height: 100dvh; display: grid; place-items: center; padding: 20px; background: var(--noche); }
+.login form { width: min(100%, 380px); display: grid; gap: 16px; padding: 30px 26px; border-radius: 18px; background: var(--papel); }
+.marca { font-weight: 800; font-size: 1.6rem; letter-spacing: -.03em; }
+.login .marca { font-size: 2.5rem; }
+
+/* Cabecera */
+.cabecera { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px max(20px, env(safe-area-inset-left)); padding-top: max(14px, env(safe-area-inset-top)); background: var(--noche); color: #fff; }
+.acciones { display: flex; gap: 8px; }
+.acciones .boton { padding: 0 13px; }
+.chips { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; overflow-x: auto; padding: 12px 20px; background: var(--fondo); scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; min-height: 40px; padding: 0 14px; border: 1px solid var(--linea); border-radius: 20px; background: var(--papel); font-weight: 500; cursor: pointer; }
+.chip span { color: var(--suave); font-variant-numeric: tabular-nums; }
+.chip[aria-pressed=true] { background: var(--noche); border-color: var(--noche); color: #fff; }
+.chip[aria-pressed=true] span { color: #cbd8e2; }
+
+/* El armario: cada categoría es una barra con sus prendas colgadas */
+#armario { max-width: 1280px; margin: auto; padding: 12px 0 110px; }
+.barra { padding: 14px 0 18px; }
+.barra h2 { padding: 0 20px 12px; font-size: 1.3rem; font-weight: 700; }
+.perchero { position: relative; }
+.perchero::before { content: ""; position: absolute; inset: 6px 0 auto; height: 5px; background: var(--noche); border-radius: 3px; }
+.colgadas { display: flex; gap: 16px; overflow-x: auto; margin: 0; padding: 0 20px 12px; list-style: none; scrollbar-width: thin; }
+.colgadas li { flex: 0 0 clamp(142px, 40vw, 184px); }
+.todas .colgadas { display: grid; grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); overflow: visible; }
+.prenda { position: relative; display: block; width: 100%; padding: 42px 0 0; border: 0; background: none; text-align: left; cursor: pointer; transform-origin: top center; }
+.prenda::before { content: ""; position: absolute; top: 0; left: 50%; width: 76px; height: 46px; translate: -50%; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 76 46' fill='none' stroke='%2317324d' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M32 9a6 6 0 1 1 8.500 5.500C38.600 15.400 38 17 38 19v4L5 43h66L38 23'/%3E%3C/svg%3E") center/contain no-repeat; }
+.marco { position: relative; display: grid; place-items: center; aspect-ratio: 3/4; overflow: hidden; border-radius: 12px; background: var(--papel); color: var(--suave); font-size: .875rem; }
+.marco img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.prenda strong { display: block; margin-top: 8px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.prenda small { color: var(--suave); font-size: .875rem; overflow-wrap: anywhere; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .prenda:hover { animation: balanceo .7s ease-out; }
+  @keyframes balanceo { 25% { rotate: 2.500deg; } 55% { rotate: -1.600deg; } 80% { rotate: .7deg; } }
+}
+.vacio { display: grid; justify-items: center; gap: 10px; padding: 70px 24px; text-align: center; }
+.vacio p { max-width: 42ch; color: var(--suave); }
+.flotante { position: fixed; z-index: 3; right: 20px; bottom: max(20px, env(safe-area-inset-bottom)); min-height: 54px; padding: 0 24px; border-radius: 27px; box-shadow: 0 6px 20px #17324d40; }
+
+/* Ventanas */
+dialog { width: min(720px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 22px; border: 0; border-radius: 18px; background: var(--papel); color: inherit; overflow-y: auto; }
+#dlg-categorias { width: min(480px, calc(100vw - 24px)); }
+dialog::backdrop { background: #0c1d2eb3; }
+.dlg-cab { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.cerrar { width: 44px; height: 44px; margin: -8px -10px -8px 0; border: 0; border-radius: 10px; background: none; font-size: 1.8rem; line-height: 1; cursor: pointer; }
+.cerrar:hover { background: var(--fondo); }
+.dlg-cuerpo { display: grid; grid-template-columns: 240px 1fr; gap: 22px; }
+.campos { display: grid; gap: 13px; align-content: start; min-width: 0; }
+.dos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.foto { position: relative; place-items: center; align-self: start; aspect-ratio: 3/4; overflow: hidden; border: 2px dashed var(--linea); border-radius: 12px; background: var(--fondo); text-align: center; cursor: pointer; }
+.foto:hover, .foto:focus-within { border-color: var(--noche); }
+.foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.foto span { position: relative; padding: 6px 12px; border-radius: 8px; background: var(--papel); }
+.foto img:not([hidden]) + span { align-self: end; margin-bottom: 10px; }
+.foto input { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
+.dlg-pie { display: flex; gap: 10px; margin-top: 18px; }
+.dlg-pie .principal { margin-left: auto; min-width: 130px; }
+dialog .error { margin-top: 12px; }
+.fila { display: flex; gap: 8px; }
+#lista-categorias { margin: 14px 0 0; padding: 0; list-style: none; }
+#lista-categorias li { display: flex; align-items: center; gap: 4px; padding: 5px 0; border-top: 1px solid var(--fondo); }
+#lista-categorias li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#lista-categorias button { min-height: 40px; padding: 0 9px; border: 0; background: none; font-weight: 600; font-size: .9rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+#lista-categorias button:disabled { color: var(--suave); text-decoration: none; font-weight: 400; cursor: default; }
+#aviso { position: fixed; z-index: 5; left: 50%; bottom: 90px; translate: -50%; max-width: calc(100vw - 32px); padding: 11px 18px; border-radius: 10px; background: var(--noche); color: #fff; font-weight: 500; }
+#aviso:empty { display: none; }
+@media (max-width: 620px) {
+  dialog { padding: 18px; }
+  .dlg-cuerpo { grid-template-columns: 1fr; gap: 16px; }
+  .foto { width: 150px; justify-self: center; }
+}
