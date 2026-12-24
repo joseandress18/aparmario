@@ -312,7 +312,8 @@ function avisoArmarioVacio() {
 }
 
 function pintarInicio() {
-  const zona = $("#inicio");
+  const zona = $("#inicio-cuerpo");
+  $("#escena-datos").textContent = `${contar(prendas.length, "prenda", "prendas")} / ${contar(looks.length, "look", "looks")}`;
   if (!prendas.length) return zona.replaceChildren(avisoArmarioVacio());
   // En portada, la última prenda con foto (mejor si está recortada)
   const ultima = prendas.find((p) => esRecorte(p.foto)) || prendas.find((p) => p.foto) || prendas[0];
@@ -327,6 +328,22 @@ function pintarInicio() {
   });
   zona.replaceChildren(portada, crear("nav", { className: "tiendas", ariaLabel: "Categorías" }, ...tiendas));
 }
+
+// El vídeo solo se mueve en la portada, y se puede parar
+const video = $("#video-portada");
+let videoParado = matchMedia("(prefers-reduced-motion: reduce)").matches || Boolean(navigator.connection?.saveData);
+function pintarBotonVideo() {
+  const quieto = video.paused;
+  $("#btn-video").setAttribute("aria-label", quieto ? "Reproducir el vídeo" : "Pausar el vídeo");
+  $("#btn-video").innerHTML = `<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="${quieto ? "M7 4v16l13-8z" : "M6 4h4v16H6zM14 4h4v16h-4z"}"/></svg>`;
+}
+function moverVideo() {
+  if (seccion === "inicio" && !videoParado) video.play().catch(pintarBotonVideo);   // algunos móviles no dejan en modo ahorro
+  else video.pause();
+}
+for (const tipo of ["play", "pause"]) video.addEventListener(tipo, pintarBotonVideo);
+$("#btn-video").addEventListener("click", () => { videoParado = !video.paused; moverVideo(); });
+pintarBotonVideo();
 
 function pintarRopa() {
   pintarFiltros();
@@ -616,6 +633,7 @@ function aplicarRuta() {
   for (const a of document.querySelectorAll("[data-seccion]")) a.dataset.seccion === seccion ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   $("#btn-crear-look").hidden = Boolean(errorLooks);
   if ($("#menu").open) $("#menu").close();
+  moverVideo();
   pintar();
 }
 window.addEventListener("popstate", () => {
