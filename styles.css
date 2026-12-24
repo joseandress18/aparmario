@@ -258,3 +258,18 @@ dialog .error { margin-top: 12px; }
 /* Administrador */
 #dlg-admin { width: min(420px, calc(100vw - 24px)); }
 #form-admin { display: grid; gap: 16px; }
+
+/* Escenario 3D */
+.escenario { position: relative; height: calc(100dvh - 56px); min-height: 460px; overflow: hidden; background: radial-gradient(90% 75% at 50% 38%, #cbd3d0, #a3afac 62%, #8f9b98); }
+.escenario:not(.con-modelo) { height: auto; min-height: 0; }
+.escenario canvas { position: absolute; inset: 0; display: block; cursor: grab; }
+.escenario canvas:active { cursor: grabbing; }
+.escenario:not(.con-modelo) canvas { display: none; }
+.escenario-aviso { position: relative; z-index: 1; display: grid; justify-items: start; gap: 14px; padding: 34px 16px; pointer-events: none; }
+.escenario-aviso > * { pointer-events: auto; }
+.escenario.con-modelo #btn-subir-3d { display: none; }
+#texto-3d { max-width: 52ch; }
+#texto-3d:empty { display: none; }
+.vistas { position: absolute; z-index: 1; inset: auto 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 26px; padding: 8px 16px 14px; }
+.vistas .enlace { font-size: .82rem; text-transform: uppercase; }
+body.admin .escenario.con-modelo { height: calc(100dvh - 124px); }

@@ -46,6 +46,8 @@ function explicar(error) {
   const m = String(error?.message || error);
   if (/invalid login/i.test(m)) return "El correo o la contraseña no son correctos.";
   if (/email not confirmed/i.test(m)) return "Falta confirmar este usuario en Supabase.";
+  if (/bucket not found/i.test(m)) return "Falta un paso en Supabase: ejecuta el archivo supabase/03_modelos.sql en el SQL Editor.";
+  if (/exceeded the maximum/i.test(m)) return "El archivo es demasiado grande.";
   if (/fetch|network/i.test(m)) return "No hay conexión con Supabase. Revisa internet o si el proyecto está en pausa.";
   if (error?.code === "23505") return "Ya tienes una categoría con ese nombre.";
   if (error?.code === "23503") return "Esa categoría tiene prendas o ya no existe. Recarga la página.";
@@ -172,12 +174,12 @@ function enlaceFoto(ruta) {
   }
   return enlacesFotos.get(ruta);
 }
-async function leerFoto(ruta) {
+async function leerFoto(ruta, almacen = "fotos") {
   const cache = await window.caches?.open("aparmario-fotos").catch(() => null);
   const clave = "/_fotos/" + ruta;
   const guardada = await cache?.match(clave);
   if (guardada) return guardada.blob();
-  const blob = await pedir(sb.storage.from("fotos").download(ruta));
+  const blob = await pedir(sb.storage.from(almacen).download(ruta));
   await cache?.put(clave, new Response(blob)).catch(() => {});
   return blob;
 }
@@ -626,6 +628,7 @@ function aplicarRuta() {
   $("#btn-crear-look").hidden = Boolean(errorLooks);
   if ($("#menu").open) $("#menu").close();
   moverVideo();
+  if (seccion !== "looks") escenario?.pausar(true);
   pintar();
 }
 window.addEventListener("popstate", () => {
@@ -703,6 +706,7 @@ function rellenarFoto(el, prenda) {
   return el;
 }
 function pintarLooks() {
+  pintarEscenario();
   $("#btn-muneco").textContent = muneco ? "Cambiar mi muñeco" : "Añadir mi muñeco";
   const zona = $("#lista-looks");
   if (errorLooks || !looks.length) {
@@ -729,9 +733,12 @@ function pintarLooks() {
 // ---------- Muñeco ----------
 // Son dos imágenes privadas: la completa y otra solo con la cabeza, que va por delante de la ropa
 let muneco = null;
+let muneco3d = null;      // { ruta, giro } del modelo .glb
 async function leerMuneco() {
-  try { muneco = (await pedir(sb.auth.getUser())).user.user_metadata?.muneco || null; }
-  catch (e) { console.warn(e); muneco = usuario.user_metadata?.muneco || null; }
+  let datos = usuario.user_metadata;
+  try { datos = (await pedir(sb.auth.getUser())).user.user_metadata; } catch (e) { console.warn(e); }
+  muneco = datos?.muneco || null;
+  muneco3d = datos?.muneco3d || null;
 }
 const guardarMuneco = async (nuevo) => { await pedir(sb.auth.updateUser({ data: { muneco: nuevo } })); muneco = nuevo; };
 async function subirFoto(blob) {
@@ -838,6 +845,101 @@ $("#campo-muneco").addEventListener("change", async (e) => {
     $("#btn-muneco").disabled = $("#btn-vestir").disabled = false;
     cerrarTrabajador();
   }
+});
+
+// ---------- Muñeco en 3D ----------
+let escenario = null, rutaEnEscena = null, turno3d = 0;
+const MAX_3D = 25 * 1024 * 1024;
+async function abrirEscenario() {
+  if (!escenario) {
+    const { crearEscenario } = await import("./muneco3d.js?v=14");
+    try { escenario ??= crearEscenario($("#escenario")); }
+    catch (e) { console.error(e); throw new Error("este navegador no puede mostrar gráficos 3D."); }
+  }
+  return escenario;
+}
+const decir3d = (texto) => ($("#texto-3d").textContent = texto);
+function vestirEscenario(conModelo) {
+  $("#escenario").classList.toggle("con-modelo", conModelo);
+  $("#vistas-3d").hidden = !conModelo;
+}
+async function pintarEscenario() {
+  const turno = ++turno3d;
+  $("#escenario").hidden = !muneco3d && !admin;
+  if (!muneco3d) {
+    escenario?.pausar(true);
+    vestirEscenario(false);
+    return decir3d("Aquí irá tu muñeco en 3D, en grande. Sube su modelo en formato GLB, de 25 MB como máximo.");
+  }
+  vestirEscenario(true);
+  try {
+    if (rutaEnEscena !== muneco3d.ruta) decir3d("Cargando tu muñeco…");
+    const e = await abrirEscenario();
+    if (rutaEnEscena !== muneco3d.ruta) {
+      const { ruta, giro } = muneco3d;
+      if (!await e.cargar(await leerFoto(ruta, "modelos"), giro) || turno !== turno3d) return;
+      rutaEnEscena = ruta;
+    }
+    if (turno !== turno3d) return;
+    decir3d("");
+    e.pausar(seccion !== "looks");
+  } catch (err) { if (turno === turno3d) decir3d(explicar(err)); }
+}
+const guardar3d = async (nuevo) => { await pedir(sb.auth.updateUser({ data: { muneco3d: nuevo } })); muneco3d = nuevo; };
+async function subirModelo(blob) {
+  const ruta = `${usuario.id}/${crypto.randomUUID()}.glb`;
+  await pedir(sb.storage.from("modelos").upload(ruta, new Blob([blob], { type: "model/gltf-binary" }), { contentType: "model/gltf-binary" }));
+  return ruta;
+}
+async function borrarModelo(ruta) {
+  try { await pedir(sb.storage.from("modelos").remove([ruta])); } catch (e) { console.warn("Modelo sin borrar", ruta, e); }
+  try { await (await caches.open("aparmario-fotos")).delete("/_fotos/" + ruta); } catch {}
+}
+for (const id of ["#btn-subir-3d", "#btn-cambiar-3d"]) $(id).addEventListener("click", () => $("#campo-3d").click());
+$("#campo-3d").addEventListener("change", async (e) => {
+  const archivo = e.target.files[0], anterior = muneco3d;
+  e.target.value = "";
+  if (!archivo || guardando) return;
+  guardando = true;
+  const botones = [$("#btn-subir-3d"), $("#btn-cambiar-3d"), $("#btn-girar-3d")];
+  for (const b of botones) b.disabled = true;
+  let subida = null;
+  try {
+    if (archivo.size > MAX_3D) throw new Error(`el archivo ocupa ${Math.round(archivo.size / 1048576)} MB y el máximo son 25. Expórtalo con menos polígonos o texturas más pequeñas.`);
+    decir3d("Comprobando el modelo…");
+    if (new TextDecoder().decode(await archivo.slice(0, 4).arrayBuffer()) !== "glTF") throw new Error("este archivo no es un modelo GLB.");
+    ++turno3d;
+    const datos = await (await abrirEscenario()).cargar(archivo).catch((err) => {
+      console.error(err);
+      throw new Error(/draco/i.test(err.message) ? "el modelo usa compresión Draco. Expórtalo sin ella." : "no se puede abrir este modelo 3D.");
+    });
+    rutaEnEscena = null;
+    decir3d("Guardando…");
+    subida = await subirModelo(archivo);
+    await guardar3d({ ruta: subida, giro: 0 });
+    rutaEnEscena = subida;
+    if (anterior) borrarModelo(anterior.ruta);
+    await pintarEscenario();
+    avisar(datos.triangulos > 400000 ? "Muñeco guardado. Es muy detallado y puede ir lento en el móvil" : "Muñeco 3D guardado");
+  } catch (err) {
+    if (subida && muneco3d?.ruta !== subida) borrarModelo(subida);
+    rutaEnEscena = null;
+    escenario?.vaciar();
+    await pintarEscenario();
+    decir3d(explicar(err));
+  } finally {
+    guardando = false;
+    for (const b of botones) b.disabled = false;
+  }
+});
+for (const b of document.querySelectorAll("[data-vista]")) b.addEventListener("click", () => escenario?.ver(b.dataset.vista * Math.PI / 180));
+// Algunos programas exportan el modelo mirando a otro lado: cada toque lo gira 90 grados
+$("#btn-girar-3d").addEventListener("click", async (e) => {
+  const boton = e.currentTarget, giro = (muneco3d.giro + Math.PI / 2) % (Math.PI * 2);
+  escenario?.girarModelo(giro);
+  boton.disabled = true;
+  try { await guardar3d({ ...muneco3d, giro }); } catch (err) { escenario?.girarModelo(muneco3d.giro); avisar(explicar(err)); }
+  boton.disabled = false;
 });
 
 // ---------- Looks: editor ----------
@@ -1122,6 +1224,7 @@ async function leerZip(archivo) {
     return { datos, archivos };
   } catch (e) { console.error(e); throw malo(); }
 }
+const nombreModelo = (ruta) => "modelos/" + ruta.split("/").pop();
 const nombreFoto = (ruta) => "fotos/" + ruta.split("/").pop();
 
 async function crearCopia(progreso = () => {}) {
@@ -1139,7 +1242,11 @@ async function crearCopia(progreso = () => {}) {
       progreso(++hechas, conFoto.length);
     }
   }));
-  const datos = { app: "aparmario", version: 1, fecha: new Date().toISOString(), categorias, prendas, looks, muneco };
+  const datos = { app: "aparmario", version: 1, fecha: new Date().toISOString(), categorias, prendas, looks, muneco, muneco3d };
+  if (muneco3d) {
+    try { fotos.push({ nombre: nombreModelo(muneco3d.ruta), bytes: new Uint8Array(await (await leerFoto(muneco3d.ruta, "modelos")).arrayBuffer()) }); }
+    catch (e) { console.warn(e); fallidas++; }
+  }
   const zip = hacerZip([{ nombre: "datos.json", bytes: new TextEncoder().encode(JSON.stringify(datos, null, 2)) }, ...fotos]);
   return { zip, fallidas };
 }
@@ -1162,6 +1269,8 @@ async function restaurarCopia({ datos, archivos }, progreso = () => {}) {
     const [fondo, cabeza] = await Promise.all(delMuneco.map(([ruta, bytes]) => subirFoto(new Blob([bytes], { type: tipoFoto(ruta) }))));
     await guardarMuneco({ fondo, cabeza });
   }
+  const modelo = !muneco3d && datos.muneco3d && archivos.get(nombreModelo(datos.muneco3d.ruta));
+  if (modelo) await guardar3d({ ruta: await subirModelo(modelo), giro: datos.muneco3d.giro || 0 });
   const nuevas = datos.prendas.filter((p) => !buscarPrenda(p.id));
   let sinFoto = 0;
   for (const [i, p] of nuevas.entries()) {
@@ -1243,7 +1352,7 @@ $("#campo-copia").addEventListener("change", (e) => {
     const p = copia.datos.prendas.filter((x) => !buscarPrenda(x.id)).length;
     const l = copia.datos.looks.filter((x) => !looks.some((y) => y.id === x.id)).length;
     const c = copia.datos.categorias.filter((x) => !categorias.some((y) => y.id === x.id || y.nombre === x.nombre)).length;
-    const m = !muneco && copia.datos.muneco;
+    const m = (!muneco && copia.datos.muneco) || (!muneco3d && copia.datos.muneco3d);
     if (!p && !l && !c && !m) { estadoCopia.textContent = "No falta nada: ya tienes todo lo de esta copia."; return; }
     if (!confirm(`Se añadirán ${contar(p, "prenda", "prendas")}, ${contar(l, "look", "looks")} y ${contar(c, "categoría", "categorías")}${m ? ", además de tu muñeco" : ""}, incluido lo que hayas borrado después de hacer la copia. ¿Continuar?`)) return;
     try {

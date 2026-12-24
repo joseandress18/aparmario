@@ -12,10 +12,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
-  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="stylesheet" href="styles.css?v=14">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="config.js"></script>
-  <script defer src="app.js?v=13"></script>
+  <script defer src="app.js?v=14"></script>
 </head>
 <body>
   <p id="cargando" class="aviso-central" role="status">Abriendo el armario…</p>
@@ -84,6 +84,20 @@
     </main>
     <main id="ficha" hidden></main>
     <main id="looks" hidden>
+      <section id="escenario" class="escenario" aria-label="Muñeco en 3D" hidden>
+        <div class="escenario-aviso" id="aviso-3d">
+          <p id="texto-3d" role="status"></p>
+          <button class="boton principal solo-admin" id="btn-subir-3d" type="button">Subir muñeco 3D (.glb)</button>
+        </div>
+        <div class="vistas" id="vistas-3d" role="group" aria-label="Vistas" hidden>
+          <button class="enlace" type="button" data-vista="0">Frente</button>
+          <button class="enlace" type="button" data-vista="90">Perfil</button>
+          <button class="enlace" type="button" data-vista="180">Espalda</button>
+          <button class="enlace solo-admin" id="btn-girar-3d" type="button">Corregir giro</button>
+          <button class="enlace solo-admin" id="btn-cambiar-3d" type="button">Cambiar</button>
+        </div>
+        <input id="campo-3d" type="file" accept=".glb,model/gltf-binary" hidden>
+      </section>
       <div class="titular"><h1>Looks</h1></div>
       <div class="barra-muneco">
         <button class="boton principal" id="btn-crear-look" type="button">Crear look</button>
