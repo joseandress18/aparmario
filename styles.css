@@ -74,7 +74,7 @@ body.admin { padding-bottom: 68px; }
 .menu-pie { display: flex; justify-content: space-between; padding: 6px 16px max(6px, env(safe-area-inset-bottom)); border-top: 1px solid var(--linea); }
 
 /* Inicio: vídeo a todo el ancho */
-.escena { position: relative; height: min(calc(100dvh - 56px), 56.25vw, 675px); min-height: min(600px, 76dvh); overflow: hidden; background: #a9b5b2 url("media/portada-pared.jpg?v=12") center/100% 100%; color: #fff; }
+.escena { position: relative; height: min(calc(100dvh - 56px), 56.25vw, 675px); min-height: min(600px, 76dvh); overflow: hidden; background: #a9b5b2 url("media/portada-pared.jpg?v=13") center/100% 100%; color: #fff; }
 .escena video { position: absolute; top: 0; left: 50%; height: 100%; width: auto; max-width: none; aspect-ratio: 16/9; translate: -50%; }
 /* En pantallas anchas el vídeo no se estira: la pared continúa hacia los lados */
 @media (min-width: 1201px), (min-aspect-ratio: 16/9) { .escena video { mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); } }
