@@ -12,10 +12,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="styles.css?v=16">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="config.js"></script>
-  <script defer src="app.js?v=15"></script>
+  <script defer src="app.js?v=16"></script>
 </head>
 <body>
   <p id="cargando" class="aviso-central" role="status">Abriendo el armario…</p>
@@ -118,6 +118,7 @@
     </main>
     <div class="barra-admin solo-admin" role="toolbar" aria-label="Administrar">
       <button class="boton principal" id="btn-nueva" type="button">Añadir prenda</button>
+      <button class="enlace" id="btn-varias" type="button">Añadir varias</button>
       <button class="enlace" id="btn-categorias" type="button">Categorías</button>
       <button class="enlace" id="btn-copia" type="button">Copia</button>
       <button class="enlace" id="btn-fin-admin" type="button">Terminar</button>
@@ -168,6 +169,11 @@
         </label>
         <button class="boton" id="btn-fondo" type="button" hidden>Quitar fondo</button>
         <p id="estado-fondo" role="status"></p>
+        <label class="foto chica">
+          <img id="previa-foto-detras" alt="Foto de la prenda por detrás" hidden>
+          <span id="texto-foto-detras">Añadir foto de detrás</span>
+          <input id="campo-foto-detras" type="file" accept="image/*">
+        </label>
         </div>
         <div class="campos">
           <label>Nombre <input name="nombre" maxlength="80" required placeholder="Vaqueros rectos azules"></label>
@@ -207,6 +213,21 @@
         <button class="boton principal" type="submit">Guardar</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="dlg-varias" aria-labelledby="titulo-varias">
+    <div class="dlg-cab">
+      <h2 id="titulo-varias">Añadir varias prendas</h2>
+      <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">×</button>
+    </div>
+    <p>Elige todas las imágenes a la vez. Se agrupan por el nombre del archivo:</p>
+    <p class="ejemplo">sudadera-gris_real_delante<br>sudadera-gris_real_detras<br>sudadera-gris_muneco_delante<br>sudadera-gris_muneco_detras</p>
+    <button class="boton" id="btn-elegir-varias" type="button">Elegir imágenes</button>
+    <input id="campo-varias" type="file" accept="image/*" multiple hidden>
+    <p id="estado-varias" role="status"></p>
+    <ul id="lista-varias"></ul>
+    <p class="error" id="error-varias" role="alert"></p>
+    <div class="dlg-pie"><button class="boton principal" id="btn-guardar-varias" type="button" hidden>Guardar</button></div>
   </dialog>
 
   <dialog id="dlg-copia" aria-labelledby="titulo-copia">

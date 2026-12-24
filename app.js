@@ -366,8 +366,19 @@ function pintarFicha() {
   if (!p) return navegar("#/ropa", true);
   const datos = [["Color", p.color], ["Temporada", p.temporada], ["Dónde está", p.ubicacion], ["Notas", p.notas]].filter(([, v]) => v);
   const otras = deCategoria(p.categoria_id).filter((x) => x !== p).slice(0, 8);
+  let marco = marcoVisible(p), detras = false;
+  const girar = crear("button", { type: "button", className: "boton", textContent: "Ver detrás", hidden: !p.foto_detras });
+  girar.onclick = () => {
+    detras = !detras;
+    const otro = marcoVisible(detras ? { ...p, foto: p.foto_detras } : p);
+    marco.replaceWith(otro);
+    marco = otro;
+    girar.textContent = detras ? "Ver delante" : "Ver detrás";
+  };
+  const fotos = crear("div", { className: "ficha-fotos" }, marco, girar);
+  if (p.foto_detras) fotos.addEventListener("click", (e) => { if (e.target !== girar) girar.click(); });
   $("#ficha").replaceChildren(
-    crear("article", { className: "ficha" }, marcoVisible(p),
+    crear("article", { className: "ficha" }, fotos,
       crear("div", { className: "ficha-datos" },
         crear("a", { className: "enlace subrayado", href: "#/c/" + p.categoria_id, textContent: nombreCategoria(p.categoria_id) }),
         crear("h1", { textContent: p.nombre }),
@@ -420,6 +431,30 @@ function ponerPrevia(url, esSinFondo = false) {
   if (url) $("#previa").src = url; else $("#previa").removeAttribute("src");
   $("#texto-foto").textContent = url ? "Cambiar foto" : "Elegir o hacer una foto";
 }
+let fotoDetras = null, urlDetras = null;      // foto real por detrás, pendiente de subir
+function ponerDetras(url, esSinFondo) {
+  const img = $("#previa-foto-detras");
+  img.hidden = !url;
+  img.classList.toggle("recorte", Boolean(esSinFondo));
+  if (url) img.src = url; else img.removeAttribute("src");
+  $("#texto-foto-detras").textContent = url ? "Cambiar foto de detrás" : "Añadir foto de detrás";
+}
+const prepararFoto = async (archivo) => await prepararTransparente(archivo) || reducirFoto(archivo);
+$("#campo-foto-detras").addEventListener("change", async (e) => {
+  const archivo = e.target.files[0], turno = procesoFoto, guardar = $("[type=submit]", formPrenda);
+  e.target.value = "";
+  if (!archivo || guardando) return;
+  $(".error", formPrenda).textContent = "";
+  guardar.disabled = true;
+  try {
+    const foto = await prepararFoto(archivo);
+    if (turno !== procesoFoto) return;
+    fotoDetras = foto;
+    if (urlDetras) URL.revokeObjectURL(urlDetras);
+    ponerDetras((urlDetras = URL.createObjectURL(foto)), foto.type !== "image/jpeg");
+  } catch (err) { if (turno === procesoFoto) $(".error", formPrenda).textContent = explicar(err); }
+  finally { if (turno === procesoFoto) guardar.disabled = false; }
+});
 function abrirPrenda(p) {
   editando = p;
   fotoNueva = null;
@@ -440,6 +475,9 @@ function abrirPrenda(p) {
   capasNuevas = {};
   $("#estado-capas").textContent = "";
   pintarCapas();
+  fotoDetras = null;
+  ponerDetras(null);
+  if (p?.foto_detras) enlaceFoto(p.foto_detras).then((url) => { if (editando === p && !fotoDetras) ponerDetras(url, esRecorte(p.foto_detras)); }, () => {});
   ponerPrevia(null);
   fotoBase = recorte = null;
   sinFondo = false;
@@ -540,13 +578,25 @@ for (const lado of ["delante", "detras"]) $("#capa-" + lado).addEventListener("c
 });
 
 let guardando = false;
+const CAMPOS_FOTO = ["foto", "foto_detras", "muneco_delante", "muneco_detras"];
+// Sube las imágenes, guarda la prenda y borra las imágenes que se han sustituido. Si algo falla, no deja archivos sueltos
+async function guardarPrenda(original, datos, blobs) {
+  const subidas = [];
+  try {
+    for (const [campo, blob] of Object.entries(blobs)) if (blob) subidas.push((datos[campo] = await subirFoto(blob)));
+    const tabla = sb.from("prendas");
+    const fila = await pedir((original ? tabla.update(datos).eq("id", original.id) : tabla.insert(datos)).select().single());
+    if (original) prendas = prendas.map((p) => (p.id === fila.id ? fila : p)); else prendas.unshift(fila);
+    if (original) for (const [campo, blob] of Object.entries(blobs)) if (blob) borrarFoto(original[campo]);
+    return fila;
+  } catch (e) { subidas.forEach(borrarFoto); throw e; }
+}
 formPrenda.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (guardando) return;
   guardando = true;
   const error = $(".error", formPrenda), f = formPrenda.elements, original = editando;
   error.textContent = "";
-  const subidas = [], viejas = [];
   try {
     await ocupado($("[type=submit]", formPrenda), "Guardando…", async () => {
       const datos = { nombre: f.nombre.value.trim(), categoria_id: f.categoria_id.value };
@@ -555,24 +605,14 @@ formPrenda.addEventListener("submit", async (e) => {
       const zona = f.zona.value, hayCapas = Boolean(capasNuevas.delante || capasNuevas.detras);
       if (zona && hayCapas && !["delante", "detras"].every((lado) => capasNuevas[lado] || original?.["muneco_" + lado])) throw new Error("para que salga en Looks hacen falta las dos imágenes: delante y detrás.");
       if ((zona && hayCapas) || conCapas(original)) datos.zona = zona || null;
-      const subir = async (campo, blob) => {
-        subidas.push((datos[campo] = await subirFoto(blob)));
-        if (original?.[campo]) viejas.push(original[campo]);
-      };
-      if (fotoNueva) await subir("foto", fotoNueva);
-      if (zona) for (const lado of ["delante", "detras"]) if (capasNuevas[lado]) await subir("muneco_" + lado, capasNuevas[lado].blob);
-      const tabla = sb.from("prendas");
-      const fila = await pedir((original ? tabla.update(datos).eq("id", original.id) : tabla.insert(datos)).select().single());
-      if (original) prendas = prendas.map((p) => (p.id === fila.id ? fila : p));
-      else prendas.unshift(fila);
+      const capa = (lado) => (zona ? capasNuevas[lado]?.blob : null);
+      const fila = await guardarPrenda(original, datos, { foto: fotoNueva, foto_detras: fotoDetras, muneco_delante: capa("delante"), muneco_detras: capa("detras") });
       if (!coincide(fila)) limpiarFiltros();   // que la prenda recién guardada siempre se vea
     });
-    viejas.forEach(borrarFoto);
     dlgPrenda.close();
     if (filtro && filtro !== f.categoria_id.value) navegar("#/c/" + f.categoria_id.value); else pintar();
     avisar(original ? "Cambios guardados" : "Prenda añadida");
   } catch (err) {
-    subidas.forEach(borrarFoto);
     error.textContent = explicar(err);
   } finally { guardando = false; }
 });
@@ -584,7 +624,7 @@ $("#btn-borrar").addEventListener("click", async () => {
   guardando = true;
   try {
     await ocupado($("#btn-borrar"), "Borrando…", () => pedir(sb.from("prendas").delete().eq("id", p.id)));
-    [p.foto, p.muneco_delante, p.muneco_detras].forEach(borrarFoto);
+    CAMPOS_FOTO.forEach((campo) => borrarFoto(p[campo]));
     prendas = prendas.filter((x) => x.id !== p.id);
     dlgPrenda.close();
     pintar();
@@ -594,7 +634,135 @@ $("#btn-borrar").addEventListener("click", async () => {
 });
 // No cerrar a mitad de un guardado; al cerrar, descartar la foto pendiente
 dlgPrenda.addEventListener("cancel", (e) => { if (guardando && e.target === dlgPrenda) e.preventDefault(); });
-dlgPrenda.addEventListener("close", () => { procesoFoto++; cerrarTrabajador(); $("#btn-fondo").disabled = false; fotoNueva = null; capasNuevas = {}; $("[type=submit]", formPrenda).disabled = false; });
+dlgPrenda.addEventListener("close", () => { procesoFoto++; cerrarTrabajador(); $("#btn-fondo").disabled = false; fotoNueva = null; fotoDetras = null; capasNuevas = {}; $("[type=submit]", formPrenda).disabled = false; });
+
+// ---------- Añadir varias ----------
+// Agrupa los archivos por su nombre: "sudadera-gris_real_delante", "sudadera-gris_muneco_detras"…
+const dlgVarias = $("#dlg-varias");
+let grupos = [];
+const LADOS = { delante: "delante", frente: "delante", frontal: "delante", detras: "detras", atras: "detras", espalda: "detras", espaldas: "detras" };
+const CLASES = { real: "real", foto: "real", muneco: "muneco", avatar: "muneco", "2d": "muneco", "3d": "muneco" };
+// Solo mira las últimas palabras, para no confundirse con "camiseta-real-madrid"
+function leerNombre(archivo) {
+  const palabras = archivo.name.replace(/\.[^.]+$/, "").replace(/\s*\(\d+\)$/, "").split(/[\s_.-]+/).filter(Boolean);
+  let lado, clase;
+  while (palabras.length > 1) {
+    const ultima = normalizar(palabras.at(-1));
+    if (!lado && LADOS[ultima]) lado = LADOS[ultima];
+    else if (!clase && CLASES[ultima]) clase = CLASES[ultima];
+    else break;
+    palabras.pop();
+  }
+  const nombre = palabras.join(" ").slice(0, 80);
+  const campo = (clase || "real") === "real" ? (lado === "detras" ? "foto_detras" : "foto") : lado && "muneco_" + lado;
+  return { nombre: nombre.charAt(0).toUpperCase() + nombre.slice(1), campo };
+}
+// "Sudadera gris" va a "Sudaderas"; "Camiseta fútbol Betis", a "Camisetas de fútbol"
+function adivinarCategoria(nombre) {
+  const raiz = (t) => normalizar(t).split(" ").filter((x) => x.length > 2).map((x) => x.replace(/e?s$/, ""));
+  const suyas = raiz(nombre);
+  let mejor = "", puntos = 0;
+  for (const c of categorias) {
+    const partes = raiz(c.nombre), iguales = partes.filter((x) => suyas.includes(x)).length;
+    if (!iguales || !suyas.includes(partes[0])) continue;
+    const valor = iguales * 10 - partes.length;
+    if (valor > puntos) { mejor = c.id; puntos = valor; }
+  }
+  return mejor;
+}
+const TEXTO_CAMPO = { foto: "real delante", foto_detras: "real detrás", muneco_delante: "muñeco delante", muneco_detras: "muñeco detrás" };
+function pintarGrupos(notas = []) {
+  $("#lista-varias").replaceChildren(...grupos.map((g) => {
+    const nombre = crear("input", { value: g.nombre, maxLength: 80, ariaLabel: "Nombre", oninput: (e) => (g.nombre = e.target.value) });
+    const cual = crear("select", { ariaLabel: "Categoría de " + g.nombre, onchange: (e) => (g.categoria = e.target.value) }, new Option("Elige categoría", ""), ...categorias.map((c) => new Option(c.nombre, c.id)));
+    cual.value = g.categoria;
+    const hay = CAMPOS_FOTO.filter((c) => g.blobs[c]).map((c) => TEXTO_CAMPO[c]).join(", ");
+    return crear("li", {}, g.url ? crear("img", { src: g.url, alt: "" }) : crear("span"),
+      crear("div", {}, nombre, cual, crear("small", { textContent: (g.original ? "Ya la tienes: se actualizará. " : "") + "Imágenes: " + hay }),
+        ...g.notas.map((n) => crear("small", { className: "error", textContent: n }))),
+      crear("button", { type: "button", className: "cerrar", ariaLabel: "Quitar " + g.nombre, textContent: "×", onclick: () => { if (guardando) return; grupos = grupos.filter((x) => x !== g); URL.revokeObjectURL(g.url); pintarGrupos(); } }));
+  }));
+  if (notas.length) $("#error-varias").textContent = notas.join(" ");
+  $("#btn-guardar-varias").hidden = !grupos.length;
+  $("#btn-guardar-varias").textContent = `Guardar ${contar(grupos.length, "prenda", "prendas")}`;
+}
+function vaciarGrupos() { for (const g of grupos) URL.revokeObjectURL(g.url); grupos = []; }
+$("#btn-varias").addEventListener("click", () => {
+  vaciarGrupos();
+  $("#error-varias").textContent = $("#estado-varias").textContent = "";
+  pintarGrupos();
+  dlgVarias.showModal();
+});
+$("#btn-elegir-varias").addEventListener("click", () => $("#campo-varias").click());
+$("#campo-varias").addEventListener("change", async (e) => {
+  const archivos = [...e.target.files], notas = [];
+  e.target.value = "";
+  if (!archivos.length || guardando) return;
+  guardando = true;
+  $("#error-varias").textContent = "";
+  try {
+    await ocupado($("#btn-elegir-varias"), "Preparando…", async () => {
+      for (const [i, archivo] of archivos.entries()) {
+        $("#estado-varias").textContent = `Imagen ${i + 1} de ${archivos.length}`;
+        const { nombre, campo } = leerNombre(archivo);
+        if (!campo) { notas.push(`«${archivo.name}»: falta poner «delante» o «detras» al final del nombre.`); continue; }
+        let g = grupos.find((x) => x.clave === normalizar(nombre));
+        const nuevo = !g;
+        if (nuevo) {
+          const original = prendas.find((p) => normalizar(p.nombre) === normalizar(nombre));
+          g = { clave: normalizar(nombre), nombre: original?.nombre || nombre, original, categoria: original?.categoria_id || adivinarCategoria(nombre), blobs: {}, notas: [] };
+        }
+        try {
+          if (campo.startsWith("muneco")) {
+            const { blob, notas: avisos } = await prepararCapa(archivo, g.original?.zona || (g.categoria && zonaSegunCategoria(g.categoria)));
+            g.blobs[campo] = blob;
+            if (avisos.length) g.notas.push(`Muñeco ${campo === "muneco_detras" ? "detrás" : "delante"}: ${avisos.join(" y ")}.`);
+          } else g.blobs[campo] = await prepararFoto(archivo);
+          if (nuevo) grupos.push(g);
+        } catch (err) { notas.push(`«${archivo.name}»: ${err.message}`); }
+      }
+    });
+    for (const g of grupos) {
+      const portada = g.blobs.foto || g.blobs.muneco_delante || Object.values(g.blobs)[0];
+      URL.revokeObjectURL(g.url);
+      g.url = URL.createObjectURL(portada);
+      const uno = ["delante", "detras"].filter((l) => !g.blobs["muneco_" + l] && !g.original?.["muneco_" + l]);
+      g.notas = g.notas.filter((n) => !n.startsWith("Falta"));
+      if (uno.length === 1) g.notas.push(`Falta la imagen de muñeco ${uno[0] === "detras" ? "por detrás" : "por delante"}: sin ella no saldrá en Looks.`);
+    }
+  } finally {
+    guardando = false;
+    $("#estado-varias").textContent = "";
+    pintarGrupos(notas);
+  }
+});
+$("#btn-guardar-varias").addEventListener("click", async () => {
+  if (guardando) return;
+  const error = $("#error-varias"), mal = grupos.filter((g) => !g.categoria || !g.nombre.trim());
+  error.textContent = mal.length ? `Falta el nombre o la categoría en: ${mal.map((g) => g.nombre || "sin nombre").join(", ")}.` : "";
+  if (mal.length) return;
+  guardando = true;
+  let hechas = 0;
+  const total = grupos.length;
+  try {
+    await ocupado($("#btn-guardar-varias"), "Guardando…", async () => {
+      while (grupos.length) {
+        const g = grupos[0];
+        $("#estado-varias").textContent = `Guardando ${hechas + 1} de ${total}`;
+        const datos = { nombre: g.nombre.trim(), categoria_id: g.categoria };
+        if ((g.blobs.muneco_delante || g.blobs.muneco_detras) && !g.original?.zona) datos.zona = zonaSegunCategoria(g.categoria) || null;
+        await guardarPrenda(g.original, datos, g.blobs);
+        URL.revokeObjectURL(g.url);
+        grupos.shift();
+        hechas++;
+      }
+    });
+    dlgVarias.close();
+    avisar(`${contar(hechas, "prenda guardada", "prendas guardadas")}`);
+  } catch (err) { error.textContent = `${hechas ? `Se han guardado ${hechas}. ` : ""}${explicar(err)}`; }
+  finally { guardando = false; $("#estado-varias").textContent = ""; pintarGrupos(); pintar(); }
+});
+dlgVarias.addEventListener("cancel", (e) => { if (guardando && e.target === dlgVarias) e.preventDefault(); });
 
 // ---------- Categorías ----------
 const dlgCategorias = $("#dlg-categorias"), formCategoria = $("#form-categoria");
@@ -811,6 +979,18 @@ function imagenDe(ruta) {
   }
   return imagenes.get(ruta);
 }
+const largos = new WeakMap();
+function llegaAbajo(imagen) {
+  if (!largos.has(imagen)) {
+    const ctx = crear("canvas", { width: 108, height: 144 }).getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(imagen, 0, 0, 108, 144);
+    const { data } = ctx.getImageData(0, 115, 108, 5);      // la altura de los tobillos
+    let llenos = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 128) llenos++;
+    largos.set(imagen, llenos > 30);
+  }
+  return largos.get(imagen);
+}
 // Dibuja el muñeco vestido. "capas" es { zona: ruta o imagen }; lo que falte se ve con la ropa básica
 async function componer(lienzo, vista, capas) {
   const turno = (lienzo.turno = (lienzo.turno || 0) + 1);
@@ -828,7 +1008,10 @@ async function componer(lienzo, vista, capas) {
   ctx.clearRect(0, 0, w, h);
   ctx.imageSmoothingQuality = "high";
   // De atrás hacia delante: el pantalón tapa la zapatilla, la parte de arriba la cintura y la barbilla el cuello
-  base(0); prenda("pies", 2); prenda("piernas", 1); prenda("torso"); base(3); prenda("cabeza");
+  base(0);
+  // Un pantalón largo sustituye la pierna entera, de la cintura al tobillo
+  if (puesta.piernas && llegaAbajo(puesta.piernas)) ctx.clearRect((633 / 1728) * w, (1560 / 2304) * h, (464 / 1728) * w, (440 / 2304) * h);
+  prenda("pies", 2); prenda("piernas", 1); prenda("torso"); base(3); prenda("cabeza");
 }
 
 // Prepara la imagen de una prenda: quita el fondo magenta o verde y avisa si no está en su sitio
@@ -898,6 +1081,12 @@ function pintarProbador() {
   componer(probador, vista, capasDe(puesto, vista)).catch((e) => ($("#probador-aviso").textContent = explicar(e)));
 }
 function ponerPrenda(p) { puesto[zonaDe(p)] = p.id; }
+let tipoZona = {};      // { zona: categoría que se está mirando }
+// En cada zona se elige primero el tipo (tus categorías) y solo salen sus prendas
+function tipoVisible(zona, tipos) {
+  const suyo = buscarPrenda(puesto[zona])?.categoria_id;
+  return tipos.find((c) => c.id === tipoZona[zona]) || tipos.find((c) => c.id === suyo) || tipos[0];
+}
 function pintarZonas() {
   $("#zonas-look").replaceChildren(...ZONAS.map((z) => {
     const opcion = (id, hueco, nombre) => {
@@ -906,8 +1095,16 @@ function pintarZonas() {
       b.dataset.prenda = id;
       return crear("li", {}, b);
     };
-    const suyas = prendas.filter((p) => zonaDe(p) === z.id);
+    const todas = prendas.filter((p) => zonaDe(p) === z.id), tipos = categorias.filter((c) => todas.some((p) => p.categoria_id === c.id));
+    const tipo = tipoVisible(z.id, tipos), suyas = todas.filter((p) => p.categoria_id === tipo?.id);
+    const elegirTipo = tipos.map((c) => {
+      const b = crear("button", { type: "button", textContent: c.nombre, onclick: () => { tipoZona[z.id] = c.id; pintarZonas(); pintarProbador(); $(`#zonas-look [data-tipo="${z.id}${c.id}"]`).focus(); } });
+      b.dataset.tipo = z.id + c.id;
+      b.setAttribute("aria-pressed", c === tipo);
+      return b;
+    });
     return crear("section", {}, crear("h2", { textContent: z.titulo }),
+      ...(tipos.length ? [crear("div", { className: "tipos" }, ...elegirTipo)] : []),
       crear("ul", { className: "opciones" }, opcion("", crear("span", { className: "marco nada" }), z.nada),
         ...suyas.map((p) => opcion(p.id, rellenarFoto(crear("span", { className: "marco" }), p), p.nombre))),
       ...(suyas.length ? [] : [crear("p", { className: "nota", textContent: admin ? "Edita una prenda y añade sus dos imágenes de muñeco para que salga aquí." : "Aún no hay prendas preparadas." })]));
@@ -940,7 +1137,9 @@ function abrirLook(look) {
   vista = "delante";
   formLook.elements.nombre.value = look?.nombre ?? "";
   $(".error", formLook).textContent = "";
+  tipoZona = {};
   pintarLookAbierto();
+  pintarZonas();
   pintarProbador();
   scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
@@ -1066,8 +1265,6 @@ async function leerZip(archivo) {
   } catch (e) { console.error(e); throw malo(); }
 }
 const nombreFoto = (ruta) => "fotos/" + ruta.split("/").pop();
-
-const CAMPOS_FOTO = ["foto", "muneco_delante", "muneco_detras"];
 
 async function crearCopia(progreso = () => {}) {
   // Lee todo de nuevo, por si has cambiado algo desde otro dispositivo
