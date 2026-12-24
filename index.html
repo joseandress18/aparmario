@@ -5,17 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#ffffff">
-  <title>Aparmario</title>
+  <title>Josean's wardrobe</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d0d0d'/%3E%3Cpath d='M13 10a3 3 0 1 1 4 2.8c-.7.3-1 .7-1 1.5L26 21c1 .8.6 2-.6 2H6.600c-1.200 0-1.600-1.200-.6-2l10-6.700' fill='none' stroke='%23ffffff' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="apple-touch-icon" href="icono-180.png">
   <link rel="manifest" href="manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="config.js"></script>
-  <script defer src="app.js?v=9"></script>
+  <script defer src="app.js?v=10"></script>
 </head>
 <body>
   <p id="cargando" class="aviso-central" role="status">Abriendo el armario…</p>
@@ -33,7 +33,7 @@
 
   <main id="vista-login" class="login" hidden>
     <form id="form-login">
-      <h1 class="marca">Aparmario</h1>
+      <h1 class="marca"><img src="media/logo.png" alt="Josean's wardrobe" width="902" height="148"></h1>
       <p>Tu armario, a mano.</p>
       <label>Correo <input name="correo" type="email" autocomplete="username" required></label>
       <label>Contraseña <input name="clave" type="password" autocomplete="current-password" required></label>
@@ -49,7 +49,7 @@
         <a class="enlace ancho" href="#/ropa" data-seccion="prendas">Ropa</a>
         <a class="enlace ancho" href="#/looks" data-seccion="looks">Looks</a>
       </nav>
-      <a class="marca" href="#/" aria-label="Aparmario, inicio">Aparmario</a>
+      <a class="marca" href="#/" aria-label="Josean's wardrobe, inicio"><img src="media/logo.png" alt="Josean's wardrobe" width="902" height="148"></a>
       <button class="icono" id="btn-buscar" type="button" aria-label="Buscar">
         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5.500 5.500"/></svg>
       </button>
@@ -105,7 +105,7 @@
   <dialog id="menu" aria-label="Menú">
     <div class="menu-cab">
       <button class="enlace" type="button" data-cerrar>Cerrar</button>
-      <a class="marca" href="#/" aria-label="Aparmario, inicio">Aparmario</a>
+      <a class="marca" href="#/" aria-label="Josean's wardrobe, inicio"><img src="media/logo.png" alt="Josean's wardrobe" width="902" height="148"></a>
     </div>
     <div class="menu-cuerpo">
       <nav id="menu-lista" aria-label="Categorías"></nav>

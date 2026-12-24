@@ -1110,7 +1110,7 @@ function hacerZip(archivos) {
   return new Blob([...partes, ...indice, cierre.buffer], { type: "application/zip" });
 }
 async function leerZip(archivo) {
-  const malo = () => new Error("este archivo no es una copia de Aparmario o está dañado. Usa el ZIP original, sin descomprimir ni volver a comprimir.");
+  const malo = () => new Error("este archivo no es una copia de este armario o está dañado. Usa el ZIP original, sin descomprimir ni volver a comprimir.");
   try {
     const bytes = new Uint8Array(await archivo.arrayBuffer()), v = new DataView(bytes.buffer), archivos = new Map();
     let f = bytes.length - 22;

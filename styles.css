@@ -38,11 +38,12 @@ textarea { resize: vertical; }
 .aviso-central { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
 .login { min-height: 100dvh; display: grid; place-items: center; padding: 20px; }
 .login form { width: min(100%, 380px); display: grid; gap: 16px; padding: 30px 26px; border-radius: 0; background: var(--papel); }
-.login .marca { font-size: clamp(2.6rem, 13vw, 3.7rem); line-height: 1; }
+.login .marca img { width: 100%; }
 
 /* Cabecera */
-.marca, .titular h1, .menu-lista a, .nuevo, .ficha-datos h1 { font-family: var(--titulos); font-weight: 850; font-stretch: 125%; text-transform: uppercase; letter-spacing: -.035em; }
-.marca { color: inherit; font-size: 1.25rem; text-decoration: none; }
+.titular h1, .menu-lista a, .nuevo, .ficha-datos h1 { font-family: var(--titulos); font-weight: 850; font-stretch: 125%; text-transform: uppercase; letter-spacing: -.035em; }
+.marca { display: block; }
+.marca img { display: block; width: clamp(170px, 48vw, 260px); height: auto; }
 .enlace { min-height: 44px; display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: inherit; font: 500 .95rem var(--texto); text-decoration: none; cursor: pointer; }
 .enlace:hover, .enlace[aria-current], .subrayado { text-decoration: underline; text-underline-offset: 5px; }
 .cabecera { position: sticky; top: 0; z-index: 4; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 6px 16px; padding-top: max(6px, env(safe-area-inset-top)); background: var(--papel); }
