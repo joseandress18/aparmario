@@ -12,10 +12,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=15">
   <script defer src="vendor/supabase.js"></script>
   <script defer src="config.js"></script>
-  <script defer src="app.js?v=14"></script>
+  <script defer src="app.js?v=15"></script>
 </head>
 <body>
   <p id="cargando" class="aviso-central" role="status">Abriendo el armario…</p>
@@ -84,28 +84,37 @@
     </main>
     <main id="ficha" hidden></main>
     <main id="looks" hidden>
-      <section id="escenario" class="escenario" aria-label="Muñeco en 3D" hidden>
-        <div class="escenario-aviso" id="aviso-3d">
-          <p id="texto-3d" role="status"></p>
-          <button class="boton principal solo-admin" id="btn-subir-3d" type="button">Subir muñeco 3D (.glb)</button>
+      <div class="probador">
+        <section class="probador-escena" aria-label="Tu muñeco">
+          <canvas id="probador" width="1080" height="1440" role="img"></canvas>
+          <div id="sin-avatar" class="sin-avatar">
+            <p>Falta subir tu muñeco. Solo hay que hacerlo una vez.</p>
+            <button class="boton principal" id="btn-avatar-admin" type="button">Entrar como administrador</button>
+          </div>
+          <p id="probador-aviso" class="error" role="alert"></p>
+          <div class="probador-botones">
+            <button class="boton" id="btn-girar" type="button">Ver detrás</button>
+            <button class="boton solo-admin" id="btn-avatar" type="button">Subir mi muñeco</button>
+            <input id="campo-avatar" type="file" accept="image/webp" hidden>
+          </div>
+        </section>
+        <div class="probador-menu">
+          <h1>Looks</h1>
+          <div id="zonas-look"></div>
+          <form id="form-look">
+            <fieldset id="campos-look">
+              <label>Nombre del look <input name="nombre" maxlength="80" autocomplete="off" placeholder="Cena del viernes"></label>
+              <p class="error" role="alert"></p>
+              <div class="botones-look">
+                <button class="boton principal" id="btn-guardar-look" type="submit">Guardar look</button>
+                <button class="boton" id="btn-nuevo-look" type="button" hidden>Nuevo look</button>
+                <button class="boton peligro" id="btn-borrar-look" type="button" hidden>Borrar look</button>
+              </div>
+            </fieldset>
+          </form>
+          <section><h2>Looks guardados</h2><div id="lista-looks"></div></section>
         </div>
-        <div class="vistas" id="vistas-3d" role="group" aria-label="Vistas" hidden>
-          <button class="enlace" type="button" data-vista="0">Frente</button>
-          <button class="enlace" type="button" data-vista="90">Perfil</button>
-          <button class="enlace" type="button" data-vista="180">Espalda</button>
-          <button class="enlace solo-admin" id="btn-girar-3d" type="button">Corregir giro</button>
-          <button class="enlace solo-admin" id="btn-cambiar-3d" type="button">Cambiar</button>
-        </div>
-        <input id="campo-3d" type="file" accept=".glb,model/gltf-binary" hidden>
-      </section>
-      <div class="titular"><h1>Looks</h1></div>
-      <div class="barra-muneco">
-        <button class="boton principal" id="btn-crear-look" type="button">Crear look</button>
-        <button class="boton solo-admin" id="btn-muneco" type="button">Añadir mi muñeco</button>
-        <span id="estado-muneco" role="status"></span>
-        <input id="campo-muneco" type="file" accept="image/*" hidden>
       </div>
-      <div id="lista-looks"></div>
     </main>
     <div class="barra-admin solo-admin" role="toolbar" aria-label="Administrar">
       <button class="boton principal" id="btn-nueva" type="button">Añadir prenda</button>
@@ -172,41 +181,30 @@
           <label>Notas <textarea name="notas" rows="2" maxlength="500"></textarea></label>
         </div>
       </div>
+      <section class="capas">
+        <h3>En Looks</h3>
+        <label>Dónde va puesta
+          <select name="zona">
+            <option value="torso">Tronco</option>
+            <option value="piernas">Parte de abajo</option>
+            <option value="pies">Zapatillas</option>
+            <option value="cabeza">Gorra</option>
+            <option value="">No sale en Looks</option>
+          </select>
+        </label>
+        <div id="capas-prenda">
+          <p>Opcional: sube la prenda sola, vista por delante y por detrás, con fondo transparente, magenta o verde.</p>
+          <div class="capas-dos">
+            <label class="capa"><canvas id="previa-delante" width="540" height="720"></canvas><span id="texto-delante">Delante</span><input id="capa-delante" type="file" accept="image/*"></label>
+            <label class="capa"><canvas id="previa-detras" width="540" height="720"></canvas><span id="texto-detras">Detrás</span><input id="capa-detras" type="file" accept="image/*"></label>
+          </div>
+          <p id="estado-capas" role="status"></p>
+        </div>
+      </section>
       <p class="error" role="alert"></p>
       <div class="dlg-pie">
         <button class="boton peligro" id="btn-borrar" type="button">Borrar</button>
         <button class="boton principal" type="submit">Guardar</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog id="dlg-look" aria-label="Editor de looks">
-    <form id="form-look">
-      <div class="look-cab">
-        <input name="nombre" maxlength="80" aria-label="Nombre del look" placeholder="Nombre del look" autocomplete="off">
-        <button class="boton" id="btn-vestir" type="button" aria-pressed="false">Muñeco</button>
-        <button class="cerrar" id="btn-cerrar-look" type="button" aria-label="Cerrar">×</button>
-      </div>
-      <div class="mesa">
-        <div id="lienzo" class="lienzo"></div>
-        <p id="pista">Toca una prenda de abajo para ponerla aquí.</p>
-      </div>
-      <p id="nota-look" role="status"></p>
-      <div class="controles" id="controles" role="group" aria-label="Prenda seleccionada">
-        <button type="button" data-pieza="menos" aria-label="Más pequeña">−</button>
-        <button type="button" data-pieza="mas" aria-label="Más grande">+</button>
-        <button type="button" data-pieza="delante">Delante</button>
-        <button type="button" data-pieza="detras">Detrás</button>
-        <button type="button" data-pieza="quitar">Quitar</button>
-      </div>
-      <div class="selector">
-        <select id="look-categoria" aria-label="Categoría de prendas"></select>
-        <ul id="look-prendas"></ul>
-      </div>
-      <p class="error" role="alert"></p>
-      <div class="dlg-pie">
-        <button class="boton peligro" id="btn-borrar-look" type="button">Borrar</button>
-        <button class="boton principal" type="submit">Guardar look</button>
       </div>
     </form>
   </dialog>

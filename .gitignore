@@ -13,3 +13,5 @@ img/
 *password*
 # Original del vídeo de portada (la web usa media/portada.mp4)
 video bucle/
+# Prueba local de looks por capas: contiene el avatar, no se publica
+prueba-looks/
