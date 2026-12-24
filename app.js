@@ -329,21 +329,13 @@ function pintarInicio() {
   zona.replaceChildren(portada, crear("nav", { className: "tiendas", ariaLabel: "Categorías" }, ...tiendas));
 }
 
-// El vídeo solo se mueve en la portada, y se puede parar
+// El vídeo solo se mueve en la portada. Si el dispositivo pide menos movimiento o ahorrar datos, queda la imagen fija
 const video = $("#video-portada");
-let videoParado = matchMedia("(prefers-reduced-motion: reduce)").matches || Boolean(navigator.connection?.saveData);
-function pintarBotonVideo() {
-  const quieto = video.paused;
-  $("#btn-video").setAttribute("aria-label", quieto ? "Reproducir el vídeo" : "Pausar el vídeo");
-  $("#btn-video").innerHTML = `<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="${quieto ? "M7 4v16l13-8z" : "M6 4h4v16H6zM14 4h4v16h-4z"}"/></svg>`;
-}
+const videoQuieto = matchMedia("(prefers-reduced-motion: reduce)").matches || Boolean(navigator.connection?.saveData);
 function moverVideo() {
-  if (seccion === "inicio" && !videoParado) video.play().catch(pintarBotonVideo);   // algunos móviles no dejan en modo ahorro
+  if (seccion === "inicio" && !videoQuieto) video.play().catch(() => {});   // algunos móviles no dejan en modo ahorro
   else video.pause();
 }
-for (const tipo of ["play", "pause"]) video.addEventListener(tipo, pintarBotonVideo);
-$("#btn-video").addEventListener("click", () => { videoParado = !video.paused; moverVideo(); });
-pintarBotonVideo();
 
 function pintarRopa() {
   pintarFiltros();
